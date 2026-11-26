@@ -1,0 +1,65 @@
+# Guardian Web - môi trường chạy local
+#
+#  Chỉ DB (khi dev BE/FE trên máy):      docker compose up -d mysql adminer
+#  Chạy full stack bằng Docker:           docker compose --profile full up -d --build
+#
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: guardian-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: guardian
+      MYSQL_USER: guardian
+      MYSQL_PASSWORD: guardian123
+      TZ: Asia/Ho_Chi_Minh
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --default-time-zone=+07:00
+    ports:
+      - "3307:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  adminer:
+    image: adminer:4
+    container_name: guardian-adminer
+    restart: unless-stopped
+    ports:
+      - "8081:8080"
+    depends_on:
+      - mysql
+
+  backend:
+    profiles: ["full"]
+    build: ./backend
+    container_name: guardian-backend
+    environment:
+      DB_URL: jdbc:mysql://mysql:3306/guardian?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Ho_Chi_Minh
+      DB_USER: guardian
+      DB_PASSWORD: guardian123
+      APP_CORS_ORIGINS: http://localhost:5173,http://localhost:8080
+    ports:
+      - "8080:8080"
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  frontend:
+    profiles: ["full"]
+    build: ./frontend
+    container_name: guardian-frontend
+    ports:
+      - "5173:80"
+    depends_on:
+      - backend
+
+volumes:
+  mysql_data:

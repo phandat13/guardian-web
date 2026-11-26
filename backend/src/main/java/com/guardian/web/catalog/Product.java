@@ -1,0 +1,100 @@
+package com.guardian.web.catalog;
+
+import com.guardian.web.common.TextUtils;
+import jakarta.persistence.*;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+import org.hibernate.annotations.BatchSize;
+
+import java.math.BigDecimal;
+import java.util.LinkedHashSet;
+import java.util.Set;
+
+@Entity
+@Table(name = "products")
+@Getter @Setter @NoArgsConstructor
+public class Product {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    private String sku;
+    private String barcode;
+    private String brand;
+    private String name;
+
+    @Enumerated(EnumType.STRING)
+    private ProductCategory category;
+
+    @Column(name = "product_type")
+    private String productType;
+
+    @Column(name = "volume_ml")
+    private int volumeMl;
+
+    @Column(name = "volume_label")
+    private String volumeLabel;
+
+    private int price;
+
+    @Column(name = "image_url")
+    private String imageUrl;
+
+    private String tint;
+
+    @Column(columnDefinition = "TEXT")
+    private String description;
+
+    @Column(name = "key_ingredients", columnDefinition = "TEXT")
+    private String keyIngredients;
+
+    @Column(name = "usage_guide", columnDefinition = "TEXT")
+    private String usageGuide;
+
+    @Column(name = "default_dose_ml", precision = 4, scale = 1)
+    private BigDecimal defaultDoseMl;
+
+    @Column(name = "default_times_per_day")
+    private int defaultTimesPerDay;
+
+    @Column(name = "search_text")
+    private String searchText;
+
+    private boolean active = true;
+
+    @ManyToMany
+    @JoinTable(name = "product_skin_types",
+            joinColumns = @JoinColumn(name = "product_id"),
+            inverseJoinColumns = @JoinColumn(name = "skin_type_code"))
+    @BatchSize(size = 50)
+    private Set<SkinType> skinTypes = new LinkedHashSet<>();
+
+    @ManyToMany
+    @JoinTable(name = "product_concerns",
+            joinColumns = @JoinColumn(name = "product_id"),
+            inverseJoinColumns = @JoinColumn(name = "concern_code"))
+    @BatchSize(size = 50)
+    private Set<Concern> concerns = new LinkedHashSet<>();
+
+    public boolean hasSkinType(String code) {
+        return skinTypes.stream().anyMatch(s -> s.getCode().equals(code));
+    }
+
+    public boolean hasConcern(String code) {
+        return concerns.stream().anyMatch(c -> c.getCode().equals(code));
+    }
+
+    /** Tự cập nhật chuỗi tìm kiếm không dấu khi thêm/sửa sản phẩm qua JPA. */
+    @PrePersist
+    @PreUpdate
+    void buildSearchText() {
+        StringBuilder sb = new StringBuilder()
+                .append(brand).append(' ').append(name).append(' ')
+                .append(productType).append(' ').append(volumeMl).append(" ml ")
+                .append(category);
+        skinTypes.forEach(s -> sb.append(' ').append(s.getName()));
+        concerns.forEach(c -> sb.append(' ').append(c.getName()));
+        this.searchText = TextUtils.fold(sb.toString());
+    }
+}

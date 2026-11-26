@@ -1,0 +1,41 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: guardian-web
+  datasource:
+    url: ${DB_URL:jdbc:mysql://localhost:3307/guardian?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Ho_Chi_Minh}
+    username: ${DB_USER:guardian}
+    password: ${DB_PASSWORD:guardian123}
+  jpa:
+    hibernate:
+      ddl-auto: none            # schema do Flyway quản lý (V1__, V2__...), Hibernate không tự tạo bảng
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: true
+        jdbc.time_zone: Asia/Ho_Chi_Minh
+    show-sql: false
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  jackson:
+    time-zone: Asia/Ho_Chi_Minh
+    default-property-inclusion: non_null
+
+app:
+  cors-origins: ${APP_CORS_ORIGINS:http://localhost:5173}
+  otp:
+    dev-mode: true              # true = trả mã OTP trong response (giả lập, KHÔNG dùng khi chạy thật)
+    ttl-seconds: 300
+    resend-seconds: 60
+    max-attempts: 5
+  auth:
+    token-days: 30
+  shipping-fee: 19000
+  pickup-hold-hour: 20          # mã nhận được giữ đến 20:00 ngày hôm sau
+
+logging:
+  level:
+    com.guardian.web: DEBUG
