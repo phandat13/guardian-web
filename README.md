@@ -22,9 +22,15 @@ mvn spring-boot:run          # Flyway tự tạo bảng + nạp dữ liệu mẫ
 
 # 3. Frontend (mở terminal mới)
 cd frontend
-npm install
+npm ci
 npm run dev                  # http://localhost:5173
 ```
+
+Sau khi pull hoặc đổi nhánh có thay đổi `frontend/package-lock.json`, dừng Vite
+bằng `Ctrl+C`, chạy lại `npm ci` trong thư mục `frontend`, rồi chạy `npm run dev`.
+Nếu Vite báo `Failed to resolve import "qrcode"`, bước này sẽ cài lại các thư viện
+đúng theo lockfile, gồm cả thư viện QR, mã vạch và quét mã. Trên Windows, chạy các
+lệnh trong PowerShell hoặc terminal của IDE.
 
 Chạy toàn bộ bằng Docker (không cần cài Java/Node):
 
@@ -112,16 +118,30 @@ guardian-web/
 - Muốn reset dữ liệu: `docker compose down -v` rồi chạy lại (Flyway nạp lại V1–V7).
 
 
-## Trò chuyện tự do
+## Trợ lý AI
 
-Backend gọi API Chat Completions tương thích OpenAI. Đặt `GUARDIAN_AI_API_KEY`
-(hoặc `OPENAI_API_KEY`) trên backend. Có thể đổi `GUARDIAN_AI_BASE_URL`
-(mặc định `https://api.openai.com/v1`) và `GUARDIAN_AI_MODEL` (mặc định
-`gpt-4o-mini`). Docker Compose nhận cùng các biến này từ môi trường chạy.
-Nếu dùng máy chủ mô hình nội bộ tương thích OpenAI, đặt URL của máy chủ và
-tên mô hình tương ứng. Với máy chủ phát triển nội bộ không kiểm tra khóa,
-có thể đặt giá trị mẫu cho biến API key. Khi nhà cung cấp không có cấu hình
-hoặc không phản hồi, chat hiển thị câu trả lời từ danh mục.
+Chọn **Gemini** bằng cách tạo file `.env` ở thư mục gốc của repo và thêm dòng
+sau với khóa của bạn từ [Google AI Studio](https://aistudio.google.com/app/apikey).
+
+```dotenv
+GEMINI_API_KEY=your_gemini_key
+```
+
+Điền giá trị thật, không thêm dấu nháy. Backend đọc biến này khi chạy bằng
+Maven và Docker Compose nhận nó từ cùng file. Khởi động lại backend sau khi
+thay khóa. Nếu chạy full stack Docker, chạy `docker compose --profile full up -d --build backend frontend`
+để áp dụng mã và biến môi trường mới. Có thể chọn mô hình bằng
+`GUARDIAN_GEMINI_MODEL` (mặc định `gemini-3.1-flash-lite`).
+
+Nếu dùng OpenAI, đặt `OPENAI_API_KEY` thay cho `GEMINI_API_KEY`. Nếu dùng
+máy chủ Chat Completions khác, đặt `GUARDIAN_AI_API_KEY`, `GUARDIAN_AI_BASE_URL`
+và `GUARDIAN_AI_MODEL` theo nhà cung cấp. Backend ưu tiên Gemini khi có
+`GEMINI_API_KEY`. Khóa được lưu ở backend và file `.env` được Git bỏ qua.
+
+Trợ lý gửi câu hỏi tự do và phần giải thích kết quả tư vấn đến nhà cung cấp đã
+cấu hình. Thanh tiến độ giữ số câu hiện tại ở đầu khung chat. Nguồn trả lời
+được ghi dưới mỗi phản hồi, và giao diện báo riêng trường hợp thiếu khóa,
+lỗi xác thực hoặc giới hạn lượt gọi. Danh mục vẫn tra cứu được khi API bận.
 
 ## Demo mua hàng và mã
 

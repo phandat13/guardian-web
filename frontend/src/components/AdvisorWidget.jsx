@@ -33,7 +33,7 @@ export default function AdvisorWidget() {
           <button aria-label="Mở toàn trang" onClick={() => { closeAdvisor(); nav('/advice') }}>⤢</button>
           <button aria-label="Đóng" onClick={closeAdvisor}><Icon name="x" /></button>
         </header>
-        <AdvisorChat key={advisor.product?.id || 'general'} context={advisor.product} />
+        <AdvisorChat key={advisor.product?.id || 'general'} context={advisor.product} active={advisor.open} />
       </section>
     </>
   )

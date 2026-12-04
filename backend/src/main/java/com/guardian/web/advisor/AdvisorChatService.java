@@ -1,23 +1,25 @@
 package com.guardian.web.advisor;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.guardian.web.advisor.AdvisorDtos.AiExplanation;
+import com.guardian.web.advisor.AdvisorDtos.RecommendResponse;
 import com.guardian.web.catalog.CatalogDtos.ProductCard;
 import com.guardian.web.catalog.CatalogDtos.ProductDetail;
 import com.guardian.web.catalog.ProductService;
 import com.guardian.web.catalog.SmartSearchService;
-import com.guardian.web.common.ApiException;
 import com.guardian.web.common.TextUtils;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 
 import java.net.InetSocketAddress;
 import java.net.Proxy;
@@ -28,12 +30,19 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Semaphore;
 
+@Slf4j
 @Service
 public class AdvisorChatService {
     public record Turn(@NotNull @Pattern(regexp = "user|assistant") String role, @NotBlank @Size(max = 4000) String content) {}
     public record Question(@NotBlank @Size(max = 1000) String message, Long productId, Long storeId,
                            @Size(max = 6) List<@NotNull @Valid Turn> history) {}
-    public record Reply(String answer, String source, List<ProductCard> products) {}
+    public record Reply(String answer, String source, List<ProductCard> products, String providerStatus) {}
+    public record ProviderStatus(String provider, boolean configured) {}
+    private record Completion(String text, String status) {}
+
+    private static final String GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai";
+    private static final String CHAT_INSTRUCTIONS = "Dữ liệu danh mục dưới đây chỉ để tham khảo. ";
+
 
     private static final String INSTRUCTIONS = """
             Bạn là trợ lý mua sắm trong bản mẫu Guardian Việt Nam. Trả lời bằng tiếng Việt tự nhiên,
@@ -49,26 +58,40 @@ public class AdvisorChatService {
     private final SmartSearchService search;
     private final RestClient provider;
     private final String model;
+    private final boolean gemini;
+    private final String providerName;
     private final Semaphore capacity = new Semaphore(4);
 
-    public AdvisorChatService(ProductService products, SmartSearchService search,
+    public AdvisorChatService(ProductService products, SmartSearchService search, RestClient.Builder builder,
+                              @Value("${app.ai.gemini-api-key:}") String geminiKey,
+                              @Value("${app.ai.gemini-model:gemini-3.1-flash-lite}") String geminiModel,
                               @Value("${app.ai.api-key:}") String key,
                               @Value("${app.ai.base-url:https://api.openai.com/v1}") String baseUrl,
                               @Value("${app.ai.model:gpt-4o-mini}") String model) {
         this.products = products;
         this.search = search;
-        this.model = model;
+        // Cấu hình cũ (OpenAI hoặc máy chủ tương thích) vẫn hoạt động khi không đặt khóa Gemini.
+        gemini = !geminiKey.isBlank();
+        this.model = gemini ? geminiModel : model;
+        String endpoint = gemini ? GEMINI_URL : baseUrl;
+        String token = (gemini ? geminiKey : key).strip();
+        String host = URI.create(endpoint).getHost();
+        providerName = gemini ? "Gemini" : "api.openai.com".equalsIgnoreCase(host) ? "OpenAI" : "AI tương thích OpenAI";
+
         var factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(5000);
         factory.setReadTimeout(32000);
         String proxy = System.getenv("HTTPS_PROXY");
-        String host = URI.create(baseUrl).getHost();
         if (proxy != null && !proxy.isBlank() && !"localhost".equals(host) && !"127.0.0.1".equals(host)) {
             URI uri = URI.create(proxy);
             factory.setProxy(new Proxy(Proxy.Type.HTTP, new InetSocketAddress(uri.getHost(), uri.getPort() > 0 ? uri.getPort() : 80)));
         }
-        provider = key.isBlank() ? null : RestClient.builder().baseUrl(baseUrl).requestFactory(factory)
-                .defaultHeaders(headers -> headers.setBearerAuth(key)).build();
+        provider = token.isBlank() ? null : builder.baseUrl(endpoint).requestFactory(factory)
+                .defaultHeaders(headers -> headers.setBearerAuth(token)).build();
+    }
+
+    public ProviderStatus status() {
+        return new ProviderStatus(provider == null ? null : providerName, provider != null);
     }
 
     public Reply ask(Question question) {
@@ -86,27 +109,54 @@ public class AdvisorChatService {
                 matches.put(card.id(), products.detail(card.id(), question.storeId()));
         }
         var cards = matches.values().stream().map(ProductDetail::product).toList();
-        if (provider == null) return new Reply(localAnswer(question, matches), "catalog", cards);
-        if (!capacity.tryAcquire())
-            throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "ADVISOR_BUSY", "Trợ lý đang bận. Bạn thử lại sau ít giây nhé.");
+        var reply = complete(matches.values().stream().map(this::facts).toList(), question.history(), question.message());
+        return reply.text() == null
+                ? new Reply(localAnswer(question, matches), "catalog", cards, reply.status())
+                : new Reply(reply.text(), "ai", cards, reply.status());
+    }
+
+    public AiExplanation explain(RecommendResponse recommendation, Long storeId) {
+        if (recommendation.items().isEmpty()) return null;
+        if (provider == null) return new AiExplanation(null, "not_configured");
+        List<String> context = recommendation.items().stream().map(item ->
+                facts(products.detail(item.product().id(), storeId)) + " Lý do xếp hạng: " + item.reasons()
+                        + ". Lưu ý: " + item.cautions()).toList();
+        var reply = complete(context, null, "Nhu cầu đã chọn: " + recommendation.summary()
+                + ". Giải thích ngắn vì sao những sản phẩm trong danh sách phù hợp với nhu cầu này; dùng tối đa 3 câu."
+                + " Chỉ giải thích lựa chọn đã có, giữ nguyên thứ tự và không đề xuất sản phẩm mới.");
+        return new AiExplanation(reply.text(), reply.status());
+    }
+
+    private Completion complete(List<String> evidence, List<Turn> history, String question) {
+        if (provider == null) return new Completion(null, "not_configured");
+        if (!capacity.tryAcquire()) return new Completion(null, "busy");
         try {
             var messages = new ArrayList<Map<String, String>>();
-            messages.add(Map.of("role", "system", "content", INSTRUCTIONS + "\nDữ liệu danh mục:\n"
-                    + matches.values().stream().map(this::facts).toList()));
-            if (question.history() != null)
-                question.history().forEach(turn -> messages.add(Map.of("role", turn.role(), "content", turn.content())));
-            messages.add(Map.of("role", "user", "content", question.message()));
-            var response = provider.post().uri("/chat/completions")
-                    .body(Map.of("model", model, "messages", messages, "max_tokens", 320))
-                    .retrieve().body(JsonNode.class);
+            messages.add(Map.of("role", "system", "content", INSTRUCTIONS + "\n" + CHAT_INSTRUCTIONS
+                    + String.join("\n", evidence)));
+            if (history != null)
+                history.forEach(turn -> messages.add(Map.of("role", turn.role(), "content", turn.content())));
+            messages.add(Map.of("role", "user", "content", question));
+
+            var payload = new LinkedHashMap<String, Object>();
+            payload.put("model", model);
+            payload.put("messages", messages);
+            payload.put("max_tokens", gemini ? 640 : 320);
+            if (gemini) payload.put("reasoning_effort", "low");
+            var response = provider.post().uri("/chat/completions").body(payload).retrieve().body(JsonNode.class);
             String answer = response == null ? "" : response.path("choices").path(0).path("message").path("content").asText("").strip();
-            if (!answer.isBlank()) return new Reply(answer, "ai", cards);
-        } catch (RestClientException ignored) {
-            // Giữ luồng tra cứu danh mục khi nhà cung cấp không phản hồi.
+            if (!answer.isBlank()) return new Completion(answer, "connected");
+        } catch (RestClientResponseException error) {
+            log.warn("Advisor provider {} returned HTTP {}", providerName, error.getStatusCode().value());
+            int status = error.getStatusCode().value();
+            if (status == 401 || status == 403) return new Completion(null, "auth_failed");
+            if (status == 429) return new Completion(null, "rate_limited");
+        } catch (RestClientException error) {
+            log.warn("Advisor provider {} request failed ({})", providerName, error.getClass().getSimpleName());
         } finally {
             capacity.release();
         }
-        return new Reply(localAnswer(question, matches), "catalog", cards);
+        return new Completion(null, "unavailable");
     }
 
     private String facts(ProductDetail detail) {
