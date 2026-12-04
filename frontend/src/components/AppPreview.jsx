@@ -22,17 +22,16 @@ export function useAppView() {
  */
 export function PhoneFrame({ onClose }) {
   const { pathname, search, hash } = useLocation()
-  const nav = useNavigate()
   const frame = useRef(null)
   const [src] = useState(pathname + search + hash)
 
   function close() {
-    // Đưa trang web về đúng màn đang xem trong khung điện thoại
+    onClose()
+    // Khởi tạo lại website từ giỏ hàng và phiên đăng nhập mới nhất trong khung.
     try {
       const l = frame.current.contentWindow.location
-      nav(l.pathname + l.search + l.hash)
+      window.location.assign(l.pathname + l.search + l.hash)
     } catch { /* bỏ qua */ }
-    onClose()
   }
 
   useEffect(() => {
@@ -48,7 +47,7 @@ export function PhoneFrame({ onClose }) {
     <div className="phone-stage" role="dialog" aria-modal="true" aria-label="Xem giao diện app">
       <div className="phone-side">
         <b>Giao diện app</b>
-        <p>Khung 393 × 852 (iPhone 15). Bấm, cuộn và đặt hàng như trên điện thoại.</p>
+        <p>Xem bản mẫu website trên khung điện thoại 393 px.</p>
         <button className="btn orange pill" onClick={close}><Icon name="left" size={16} /> Xem website</button>
         <button className="btn ghost pill" onClick={() => frame.current?.contentWindow.location.reload()}><Icon name="refresh" size={16} /> Tải lại</button>
       </div>
@@ -73,8 +72,8 @@ export function AppNav() {
   return (
     <nav className="appnav" aria-label="Điều hướng app">
       {item('/', 'store', 'Trang chủ', true)}
-      {item('/c/cham-soc-da-mat', 'menu', 'Danh mục')}
-      {item('/advice', 'sparkle', 'Trợ lý AI')}
+      {item('/search', 'search', 'Tìm kiếm')}
+      {item('/routine', 'list', 'Routine')}
       <NavLink to="/cart" className={({ isActive }) => (isActive ? 'on' : '')}>
         <Icon name="bag" size={22} />{cart?.itemCount > 0 && <em>{cart.itemCount}</em>}<span>Giỏ hàng</span>
       </NavLink>

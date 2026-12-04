@@ -3,7 +3,6 @@ package com.guardian.web.catalog;
 import com.guardian.web.auth.CurrentCustomer;
 import com.guardian.web.auth.Customer;
 import com.guardian.web.catalog.CatalogDtos.*;
-import com.guardian.web.common.ApiException;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -28,7 +27,6 @@ public class CatalogController {
     private final SkinTypeRepository skinTypeRepo;
     private final ConcernRepository concernRepo;
     private final StoreRepository storeRepo;
-    private final ProductRepository productRepo;
     private final CatalogExtras extras;
 
     @Value("${app.shipping-fee:0}")
@@ -129,6 +127,7 @@ public class CatalogController {
 
     @GetMapping("/products/{id}/reviews")
     public List<ReviewDto> reviews(@PathVariable Long id, @RequestParam(required = false) Integer rating) {
+        productService.findActive(id);
         return extras.reviews(id, rating);
     }
 
@@ -136,7 +135,7 @@ public class CatalogController {
     @Transactional
     public List<ReviewDto> addReview(@PathVariable Long id, @Valid @RequestBody NewReview req,
                                      @CurrentCustomer Customer customer) {
-        if (!productRepo.existsById(id)) throw ApiException.notFound("Sản phẩm");
+        productService.findActive(id);
         extras.saveReview(id, customer.getId(), req.rating(), req.content() == null ? null : req.content().trim());
         return extras.reviews(id, null);
     }

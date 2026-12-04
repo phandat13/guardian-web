@@ -15,7 +15,7 @@ public final class CatalogDtos {
                             String address, String city, String district, Double distanceKm) {}
 
     public record ProductCard(Long id, String sku, String brand, String name, String productType,
-                              String category, String department, int volumeMl, String volumeLabel,
+                              String category, String department, int volumeMl, String volumeLabel, boolean liquidVolume,
                               int price, Integer originalPrice, int discountPercent, Integer memberPrice,
                               double rating, long ratingCount, boolean exclusive, boolean hasGift,
                               String imageUrl, String tint,
@@ -27,7 +27,7 @@ public final class CatalogDtos {
     public record PromotionDto(Long id, String title, String giftName, int giftValue, LocalDate startsOn, LocalDate endsOn) {}
 
     /** ratingCounts: số đánh giá theo 1..5 sao. */
-    public record ProductDetail(ProductCard product, String barcode, String description, List<String> benefits,
+    public record ProductDetail(ProductCard product, String barcode, String sourceUrl, String description, List<String> benefits,
                                 String keyIngredients, List<IngredientInfo> ingredients, String usageGuide,
                                 BigDecimal defaultDoseMl, int defaultTimesPerDay,
                                 String origin, String madeIn, String shelfLife, String features,

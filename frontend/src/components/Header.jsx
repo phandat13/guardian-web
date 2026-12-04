@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { useApp } from '../context/AppContext'
 import { inPreview, PhoneFrame, useAppView } from './AppPreview'
 import Icon from './Icon'
@@ -23,7 +23,7 @@ function UserMenu({ name, onLogout }) {
   }, [open])
   return (
     <div className="user-menu" ref={ref}>
-      <button className="head-pill" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button className="head-pill" aria-label={`Tài khoản của ${name}`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
         <Icon name="user" /> <span>Chào, {name}</span> <Icon name="down" size={14} />
       </button>
       {open && (
@@ -41,13 +41,18 @@ function UserMenu({ name, onLogout }) {
 }
 
 export default function Header() {
-  const { meta, cart, customer, requireLogin, store, setStorePicker, clearStore, logout } = useApp()
-  const nav = useNavigate()
+  const { meta, cart, customer, requireLogin, store, setStorePicker, clearStore, logout, toast } = useApp()
   const location = useLocation()
   const [menu, setMenu] = useState(null) // 'all' | 'face'
   const [appView, setAppView] = useAppView()
 
   useEffect(() => { setMenu(null) }, [location])
+  useEffect(() => {
+    if (!menu) return
+    const closeOnEscape = (e) => { if (e.key === 'Escape') setMenu(null) }
+    document.addEventListener('keydown', closeOnEscape)
+    return () => document.removeEventListener('keydown', closeOnEscape)
+  }, [menu])
 
   const departments = meta?.departments || []
   const name = customer && (customer.fullName || customer.phone || customer.email)
@@ -55,53 +60,55 @@ export default function Header() {
   return (
     <header className="site-header" onMouseLeave={() => setMenu(null)}>
       <div className="promo">
-        <span>VOUCHER Xtra: <b>-100K</b> đơn 699K · <b>-70K</b> đơn 599K · <b>-40K</b> đơn 399K</span>
-        <span className="proto">Retail Project · Prototype · dữ liệu minh họa, không phải website chính thức</span>
-        {!inPreview && (
-          <button className="modebutton" onClick={() => setAppView(true)}><Icon name="phone" size={13} /> Xem giao diện app</button>
-        )}
+        <div className="wrap promo-in">
+          <small className="proto">Bản mẫu đồ án · Dữ liệu minh họa</small>
+          <Link to="/voucher" className="promo-deal"><Icon name="ticket" size={15} /> Voucher đến 100.000₫</Link>
+          {!inPreview && (
+            <button className="modebutton" onClick={() => setAppView(true)}>Xem giao diện app</button>
+          )}
+        </div>
       </div>
 
       <div className="topbar">
         <div className="wrap topbar-in">
           <div className="logo-block"><Logo /></div>
-          <div className="top-main">
-            <nav className="toplinks" aria-label="Liên kết nhanh">
-              <span className="store-link">
-                <button onClick={() => setStorePicker({})}><Icon name="pin" size={14} /> {store ? 'Cửa hàng: ' + store.name : 'Chọn cửa hàng'}</button>
-                {store && <button className="unpick" aria-label="Bỏ chọn cửa hàng" title="Bỏ chọn cửa hàng" onClick={() => clearStore()}><Icon name="x" size={12} /></button>}
-              </span>
-              <Link to="/account/orders"><Icon name="box" size={14} /> Tra cứu đơn hàng</Link>
-              <Link to="/stores"><Icon name="store" size={14} /> Hệ thống cửa hàng</Link>
-              <Link to="/cam-nang"><Icon name="book" size={14} /> Cẩm nang mua sắm</Link>
-            </nav>
-            <div className="toprow">
-              <SearchBox />
-              {customer ? <UserMenu name={name} onLogout={logout} /> : (
-                <button className="head-pill" onClick={() => requireLogin()}>
-                  <Icon name="user" /> <span>Đăng nhập / Đăng ký Hội Cam</span>
-                </button>
-              )}
-              <Link to="/cart" className="head-pill cart-pill">
-                <Icon name="bag" size={22} />
-                <span><small>GIỎ HÀNG</small>{cart?.itemCount || 0} Sản phẩm</span>
-              </Link>
-            </div>
+          <div className="toprow">
+            <SearchBox />
+            {customer ? <UserMenu name={name} onLogout={logout} /> : (
+              <button className="head-pill" aria-label="Đăng nhập Hội Cam" onClick={() => requireLogin()}>
+                <Icon name="user" size={22} />
+                <span><small>Tài khoản</small>Hội Cam</span>
+              </button>
+            )}
+            <Link to="/cart" className="head-pill cart-pill" aria-label={`Giỏ hàng, ${cart?.itemCount || 0} sản phẩm`}>
+              <Icon name="bag" size={22} />
+              <span>Giỏ hàng</span>
+              <b className="cart-count">{cart?.itemCount || 0}</b>
+            </Link>
           </div>
         </div>
+        <nav className="wrap toplinks" aria-label="Liên kết nhanh">
+          <span className="store-link">
+            <button onClick={() => setStorePicker({})}><Icon name="pin" size={16} /> {store ? 'Cửa hàng: ' + store.name : 'Chọn cửa hàng'}</button>
+            {store && <button className="unpick" aria-label="Bỏ chọn cửa hàng" title="Bỏ chọn cửa hàng" onClick={() => clearStore().catch((e) => toast(e.message))}><Icon name="x" size={12} /></button>}
+          </span>
+          <Link to="/stores"><Icon name="store" size={16} /> Hệ thống cửa hàng</Link>
+          <Link to="/account/orders"><Icon name="box" size={16} /> Tra cứu đơn hàng</Link>
+          <Link to="/cam-nang"><Icon name="book" size={16} /> Cẩm nang mua sắm</Link>
+        </nav>
       </div>
 
       <div className="mainnav">
         <div className="wrap mainnav-in">
-          <button className="allcat" aria-expanded={menu === 'all'} onMouseEnter={() => setMenu('all')}
-            onClick={() => setMenu(menu === 'all' ? null : 'all')}>
+          <button className="allcat" aria-expanded={menu === 'all'} aria-controls="category-menu"
+            onClick={() => setMenu((current) => current === 'all' ? null : 'all')}>
             <Icon name="menu" size={16} /> Danh Mục Sản Phẩm
           </button>
           <nav className="navlinks" aria-label="Danh mục">
             <Link to="/doc-quyen" onMouseEnter={() => setMenu(null)}>Độc Quyền Guardian</Link>
             {departments.map((d) => (
               <Link key={d.code} to={'/c/' + d.slug} className={location.pathname === '/c/' + d.slug ? 'on' : ''}
-                onMouseEnter={() => setMenu(d.code === 'FACE' ? 'face' : null)}>{d.name}</Link>
+                onMouseEnter={() => setMenu(window.matchMedia('(hover: hover) and (min-width: 821px)').matches && d.code === 'FACE' ? 'face' : null)}>{d.name}</Link>
             ))}
             <Link to="/thuong-hieu" onMouseEnter={() => setMenu(null)}>Tất Cả Thương Hiệu</Link>
           </nav>
@@ -110,7 +117,7 @@ export default function Header() {
 
       {menu === 'all' && (
         <div className="wrap anchor">
-          <ul className="catmenu">
+          <ul id="category-menu" className="catmenu">
             <li><Link to="/#lua-chon" className="strong"><Icon name="sparkle" size={16} /> Lựa chọn cho bạn</Link></li>
             <li><Link to="/doc-quyen">Độc Quyền Guardian</Link></li>
             {departments.map((d) => (

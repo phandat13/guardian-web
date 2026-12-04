@@ -26,6 +26,7 @@ export default function Footer() {
           <Link to="/stores">Hệ thống cửa hàng</Link>
           <Link to="/cam-nang">Cẩm nang làm đẹp</Link>
           <Link to="/hoi-cam">Hội viên Hội Cam</Link>
+          <a href="/nguon-anh.html">Nguồn ảnh</a>
         </div>
         <div>
           <h4>Hỗ trợ khách hàng</h4>

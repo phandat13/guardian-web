@@ -15,19 +15,24 @@ export default function SearchBox() {
   const location = useLocation()
   const [q, setQ] = useState('')
   const [open, setOpen] = useState(false)
-  const [data, setData] = useState(null)
+  const [suggestion, setSuggestion] = useState(null)
   const [active, setActive] = useState(-1)
   const wrap = useRef(null)
 
-  useEffect(() => { setOpen(false) }, [location])
+  useEffect(() => { setOpen(false); setActive(-1) }, [location])
 
+  const query = qs({ q: q.trim(), storeId })
+  const data = suggestion?.query === query ? suggestion.data : null
   useEffect(() => {
-    if (q.trim().length < 2) { setData(null); return }
+    if (q.trim().length < 2) return
+    let alive = true
     const t = setTimeout(() => {
-      api('/api/products/suggest' + qs({ q, storeId })).then(setData).catch(() => setData(null))
+      api('/api/products/suggest' + query)
+        .then((data) => alive && setSuggestion({ query, data }))
+        .catch(() => alive && setSuggestion(null))
     }, 200)
-    return () => clearTimeout(t)
-  }, [q, storeId])
+    return () => { alive = false; clearTimeout(t) }
+  }, [q, query])
 
   useEffect(() => {
     const close = (e) => { if (wrap.current && !wrap.current.contains(e.target)) setOpen(false) }
@@ -43,10 +48,11 @@ export default function SearchBox() {
   function openProduct(id) { setOpen(false); recordSearch(q); nav('/products/' + id) }
 
   function onKey(e) {
+    if (!open) return
     const n = data?.items.length || 0
     if (e.key === 'ArrowDown') { e.preventDefault(); setActive((a) => Math.min(a + 1, n - 1)) }
     if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => Math.max(a - 1, -1)) }
-    if (e.key === 'Escape') setOpen(false)
+    if (e.key === 'Escape') { setOpen(false); setActive(-1) }
     if (e.key === 'Enter' && active >= 0 && data?.items[active]) { e.preventDefault(); openProduct(data.items[active].id) }
   }
 
@@ -55,7 +61,7 @@ export default function SearchBox() {
   return (
     <form ref={wrap} className="searchbox" onSubmit={(e) => { e.preventDefault(); go(q) }}>
       <button className="searchbtn" aria-label="Tìm kiếm"><Icon name="search" /></button>
-      <input aria-label="Tìm sản phẩm" autoComplete="off" value={q} placeholder="Voucher Ngập Tràn & FREESHIP Toàn Quốc"
+      <input aria-label="Tìm sản phẩm" autoComplete="off" value={q} placeholder="Tìm sản phẩm, thương hiệu…"
         role="combobox" aria-expanded={open}
         onChange={(e) => { setQ(e.target.value); setOpen(true); setActive(-1) }}
         onFocus={() => setOpen(true)} onKeyDown={onKey} />

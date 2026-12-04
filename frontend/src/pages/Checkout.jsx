@@ -12,7 +12,7 @@ import { useApp } from '../context/AppContext'
 export default function Checkout() {
   return (
     <div className="checkout-page">
-      <header className="checkout-head"><div className="wrap"><Link to="/" aria-label="Trang chủ"><Logo /></Link><BackToCart /></div></header>
+      <header className="checkout-head"><div className="wrap"><Logo /><BackToCart /></div></header>
       <main className="wrap"><BootGate><Form /></BootGate></main>
       <p className="tiny center">Retail Project · Prototype · thanh toán và đơn hàng đều là mô phỏng</p>
       <Overlays />
@@ -56,6 +56,9 @@ function Form() {
 
   if (!cart) return <p className="loading">Đang tải…</p>
   if (!cart.items.length) return <div className="empty"><h2>Giỏ hàng đang trống</h2><Link to="/search" className="btn orange">Mua sắm</Link></div>
+  if (cart.items.some((l) => l.active === false)) return (
+    <div className="empty"><h2>Giỏ có sản phẩm đã gỡ khỏi danh mục</h2><Link to="/cart" className="btn orange">Quay lại giỏ hàng</Link></div>
+  )
 
   const pickup = cart.deliveryMode === 'PICKUP'
   const method = pay.method && !(pickup && pay.method === 'COD') && !(!pickup && pay.method === 'PAY_AT_STORE')
@@ -104,12 +107,20 @@ function Form() {
   }
 
   const field = (k, label, props = {}) => (
-    <label className="field">
-      <span>{label}</span>
-      <input value={info[k]} onChange={set(k)} aria-invalid={!!errors[k]} {...props} />
-      {errors[k] && <small className="err">{errors[k]}</small>}
-    </label>
+    <div className="field">
+      <label htmlFor={k}>{label}</label>
+      <input id={k} value={info[k]} onChange={set(k)} aria-invalid={!!errors[k]}
+        aria-describedby={errors[k] ? k + '-error' : undefined} {...props} />
+      {errors[k] && <small id={k + '-error'} className="err">{errors[k]}</small>}
+    </div>
   )
+
+  async function updateReceiving(update) {
+    try {
+      await update()
+      setErrors(({ store: _fixed, ...rest }) => rest)
+    } catch (e) { toast(e.message) }
+  }
 
   return (
     <>
@@ -135,7 +146,7 @@ function Form() {
               <div className="radio-cards">
                 {[['PICKUP', 'store', 'Nhận tại cửa hàng', 'Miễn phí · sẵn sàng trong 2 giờ'], ['DELIVERY', 'truck', 'Giao tận nơi', 'Giao đến địa chỉ của bạn']].map(([m, icon, title, sub]) => (
                   <label key={m} className={cart.deliveryMode === m ? 'on' : ''}>
-                    <input type="radio" name="mode" checked={cart.deliveryMode === m} onChange={() => setDelivery(m).catch((e) => toast(e.message))} />
+                    <input type="radio" name="mode" checked={cart.deliveryMode === m} onChange={() => updateReceiving(() => setDelivery(m))} />
                     <Icon name={icon} size={24} /><span><b>{title}</b><small>{sub}</small></span>
                   </label>
                 ))}
@@ -153,7 +164,7 @@ function Form() {
                     {stores.map((s) => (
                       <label key={s.store.id} className={storeId === s.store.id ? 'on' : ''}>
                         <input type="radio" name="store" checked={storeId === s.store.id} disabled={!s.canFulfill}
-                          onChange={() => setStoreId(s.store.id).catch((e) => toast(e.message))} />
+                          onChange={() => updateReceiving(() => setStoreId(s.store.id))} />
                         <span>
                           <b>Guardian {s.store.name}</b>
                           <small>{s.store.address}{s.store.distanceKm != null && ` · ${s.store.distanceKm} km`}</small>

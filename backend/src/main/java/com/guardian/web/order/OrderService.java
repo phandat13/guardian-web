@@ -60,6 +60,8 @@ public class OrderService {
     public OrderDto place(PlaceOrder req, Customer customer) {
         Cart cart = cartService.load(req.cartId());
         if (cart.getItems().isEmpty()) throw ApiException.badRequest("CART_EMPTY", "Giỏ đang trống");
+        if (cart.getItems().stream().anyMatch(item -> !item.getProduct().isActive()))
+            throw ApiException.badRequest("PRODUCT_RETIRED", "Vui lòng xóa sản phẩm đã gỡ khỏi giỏ trước khi thanh toán.");
 
         boolean pickup = cart.getDeliveryMode() == DeliveryMode.PICKUP;
         if (pickup && cart.getStore() == null)
@@ -373,7 +375,7 @@ public class OrderService {
                 o.getCreatedAt(),
                 o.getItems().stream().map(i -> new OrderLine(i.getProduct().getId(), i.getProductName(),
                         i.getProduct().getSku(), i.getVolumeMl(), i.getProduct().getVolumeLabel(), i.getProduct().getBrand(),
-                        i.getProduct().getImageUrl(), i.getProduct().getTint(),
+                        i.getProduct().getCategory().name(), i.getProduct().getImageUrl(), i.getProduct().getTint(),
                         i.getUnitPrice(), i.getQuantity(), i.getUnitPrice() * i.getQuantity())).toList(),
                 timeline, actions, issueOf(o), notification, SAFETY_NOTICE);
     }

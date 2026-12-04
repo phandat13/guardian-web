@@ -39,7 +39,9 @@ export default function Cart() {
             <div key={l.productId} className="line">
               <span className="thumb lg"><ProductArt p={l} /></span>
               <div className="line-info">
-                <Link to={'/products/' + l.productId}>{l.brand} {l.name} {l.volumeLabel}</Link>
+                {l.active === false
+                  ? <span>{l.brand} {l.name} <small className="err">Đã gỡ khỏi danh mục</small></span>
+                  : <Link to={'/products/' + l.productId}>{l.brand} {l.name} {l.volumeLabel}</Link>}
                 <span><b className="price">{money(l.unitPrice)}</b>{l.originalPrice > l.unitPrice && <s>{money(l.originalPrice)}</s>}</span>
                 {l.gifts.map((g) => <small key={g} className="gift-line"><Icon name="gift" size={12} /> Tặng: {g}</small>)}
                 {cart.deliveryMode === 'PICKUP' && store && !l.enoughAtStore && (
@@ -47,9 +49,9 @@ export default function Cart() {
                 )}
               </div>
               <div className="qty">
-                <button aria-label="Giảm số lượng" onClick={() => change(l.productId, l.quantity - 1)}>−</button>
+                <button aria-label="Giảm số lượng" disabled={l.active === false} onClick={() => change(l.productId, l.quantity - 1)}>−</button>
                 <span>{l.quantity}</span>
-                <button aria-label="Tăng số lượng" disabled={l.quantity >= 20} onClick={() => change(l.productId, l.quantity + 1)}>+</button>
+                <button aria-label="Tăng số lượng" disabled={l.active === false || l.quantity >= 20} onClick={() => change(l.productId, l.quantity + 1)}>+</button>
               </div>
               <b className="line-total">{money(l.lineTotal)}</b>
               <button className="iconbtn" aria-label={'Xóa ' + l.name} onClick={() => change(l.productId, 0)}><Icon name="x" /></button>
@@ -64,7 +66,8 @@ export default function Cart() {
         </div>
         <div>
           <OrderSummary>
-            <button className="btn orange block big" onClick={() => nav('/checkout')}>Tiến hành đặt hàng</button>
+            <button className="btn orange block big" disabled={cart.items.some((l) => l.active === false)}
+              onClick={() => nav('/checkout')}>Tiến hành đặt hàng</button>
             <small>Không cần đăng nhập để đặt hàng.</small>
           </OrderSummary>
         </div>

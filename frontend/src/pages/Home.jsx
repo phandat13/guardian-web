@@ -6,91 +6,99 @@ import { ProductGrid } from '../components/ProductCard'
 import { useApp } from '../context/AppContext'
 import Cover from '../components/Cover'
 import { ARTICLES } from '../data/articles'
-import { photoBg } from '../data/photos'
+import { photo } from '../data/photos'
 
 const SLIDES = [
-  { tag: 'GUARDIAN AWARDS 2026', title: 'Săn deal đẹp cuối năm', sub: 'Ưu đãi đến 40% · FREESHIP đơn từ 0đ', to: '/guardian-awards', theme: 'a', photo: 'hero1' },
-  { tag: 'MUA LÀ CÓ QUÀ', title: "d'Alba White Truffle", sub: 'Tặng mặt nạ & kem chống nắng mini', to: '/products/114', theme: 'b', photo: 'hero2' },
-  { tag: 'AI BEAUTY ADVISOR', title: 'Chưa biết chọn gì?', sub: 'Trả lời 7 câu hỏi, nhận tối đa 3 gợi ý', to: '/advice', theme: 'c', photo: 'hero3' },
+  { tag: 'Guardian Awards 2026', title: 'Mùa săn deal đẹp', description: 'Khám phá sản phẩm bán chạy và ưu đãi chăm sóc sắc đẹp cuối năm.', to: '/guardian-awards', photo: 'hero1', action: 'Xem sản phẩm nổi bật' },
+  { tag: 'Mua là có quà', title: 'Mua sắm, nhận quà', description: 'Xem sản phẩm có quà tặng kèm và điều kiện áp dụng.', to: '/qua-tang', photo: 'hero2', action: 'Xem quà tặng' },
+  { tag: 'AI Beauty Advisor', title: 'Tìm sản phẩm hợp với bạn', description: 'Nhận tối đa 3 gợi ý theo loại da, nhu cầu và ngân sách.', to: '/advice', photo: 'hero3', action: 'Bắt đầu tư vấn' },
 ]
 
 const QUICK = [
-  ['sparkle', 'Guardian Awards', '/guardian-awards'], ['gift', 'Mua 1 tặng 1', '/mua-1-tang-1'], ['box', 'Combo giá tốt', '/combo'],
-  ['gift', 'Mua là có quà', '/qua-tang'], ['refresh', 'Mix & Match', '/routine'], ['phone', 'Độc quyền app', '/doc-quyen'],
-  ['user', 'Hội Cam', '/hoi-cam'], ['bolt', 'Hàng mới về', '/hang-moi-ve'], ['tag', 'Độc quyền Guardian', '/doc-quyen'],
-  ['bag', 'Du lịch gọn nhẹ', '/du-lich'], ['ticket', 'Cổng voucher', '/voucher'], ['truck', 'Tra cứu đơn hàng', '/account/orders'],
+  ['sparkle', 'Guardian Awards', '/guardian-awards'], ['gift', 'Mua là có quà', '/qua-tang'], ['box', 'Combo giá tốt', '/combo'],
+  ['refresh', 'Routine của tôi', '/routine'], ['user', 'Hội Cam', '/hoi-cam'], ['bolt', 'Hàng mới về', '/hang-moi-ve'],
+  ['tag', 'Độc quyền Guardian', '/doc-quyen'], ['bag', 'Du lịch gọn nhẹ', '/du-lich'],
+  ['ticket', 'Cổng voucher', '/voucher'], ['truck', 'Tra cứu đơn hàng', '/account/orders'],
 ]
 
 const NEEDS = [
-  ['Trị mụn', '/c/cham-soc-da-mat?concern=ACNE_PRONE'], ['Mờ thâm', '/c/cham-soc-da-mat?concern=POST_ACNE_MARK'],
+  ['Da dễ nổi mụn', '/c/cham-soc-da-mat?concern=ACNE_PRONE'], ['Mờ thâm', '/c/cham-soc-da-mat?concern=POST_ACNE_MARK'],
   ['Cấp ẩm', '/c/cham-soc-da-mat?concern=TIGHT_DRY'], ['Chống nắng', '/c/cham-soc-da-mat?category=SUNSCREEN'],
   ['Chống lão hóa', '/c/cham-soc-da-mat?concern=AGING'], ['Làm sạch sâu', '/c/cham-soc-da-mat?category=MAKEUP_REMOVER&category=CLEANSER'],
-  ['Chăm sóc tóc', '/c/cham-soc-toc'], ['Quà cho bé', '/c/me-va-be'],
+  ['Chăm sóc tóc', '/c/cham-soc-toc'], ['Mẹ và bé', '/c/me-va-be'],
 ]
 
+const DEALS = { sort: 'discount', discount: ['10-20', '20-30', 'gt30'] }
+const DEALS_URL = '/search' + qs(DEALS)
 const TABS = [
-  ['Mua là có quà', { gift: true }], ['Giảm sâu', { sort: 'discount' }],
-  ['Độc quyền Guardian', { exclusive: true }], ['Hàng mới về', { collection: 'NEW' }],
+  ['Mua là có quà', { gift: true }, '/qua-tang'],
+  ['Giảm sâu', DEALS, DEALS_URL],
+  ['Độc quyền Guardian', { exclusive: true }, '/doc-quyen'],
+  ['Hàng mới về', { collection: 'NEW' }, '/hang-moi-ve'],
 ]
 
 function useProducts(params) {
   const key = qs(params)
-  const [data, setData] = useState(null)
+  const [result, setResult] = useState(null)
   useEffect(() => {
     let alive = true
-    api('/api/products' + key).then((r) => alive && setData(r)).catch(() => alive && setData({ items: [] }))
+    api('/api/products' + key)
+      .then((data) => alive && setResult({ key, data }))
+      .catch((e) => alive && setResult({ key, error: e.message }))
     return () => { alive = false }
   }, [key])
-  return data
+  return result?.key === key ? result : null
+}
+
+function HomeProducts({ result }) {
+  if (!result) return <p className="loading">Đang tải sản phẩm…</p>
+  if (result.error) return <p className="err" role="status">{result.error}</p>
+  if (!result.data.items.length) return <p className="empty">Hiện chưa có sản phẩm trong mục này.</p>
+  return <ProductGrid items={result.data.items} />
 }
 
 function Carousel() {
-  const [i, setI] = useState(0)
-  useEffect(() => {
-    const t = setTimeout(() => setI((i + 1) % SLIDES.length), 5000)
-    return () => clearTimeout(t)
-  }, [i])
-  const s = SLIDES[i]
+  const [index, setIndex] = useState(0)
+  const slide = SLIDES[index]
+  const step = (direction) => setIndex((current) => (current + SLIDES.length + direction) % SLIDES.length)
   return (
-    <div className="hero">
-      <Link to={s.to} className={'slide ' + s.theme} style={photoBg(s.photo, s.theme === 'b' ? 'rgba(120,76,32,.92), rgba(120,76,32,.25)' : s.theme === 'c' ? 'rgba(200,67,27,.92), rgba(200,67,27,.25)' : undefined)}>
-        <span>{s.tag}</span><h1>{s.title}</h1><p>{s.sub}</p><em>Khám phá ngay</em>
-      </Link>
-      <button className="arrow l" aria-label="Banner trước" onClick={() => setI((i + SLIDES.length - 1) % SLIDES.length)}><Icon name="left" /></button>
-      <button className="arrow r" aria-label="Banner sau" onClick={() => setI((i + 1) % SLIDES.length)}><Icon name="right" /></button>
-      <div className="dots">{SLIDES.map((x, k) => <button key={x.theme} aria-label={'Banner ' + (k + 1)} className={k === i ? 'on' : ''} onClick={() => setI(k)} />)}</div>
-    </div>
-  )
-}
-
-/** Đếm ngược đến hết ngày (giờ máy khách). */
-function Countdown() {
-  const [now, setNow] = useState(Date.now())
-  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t) }, [])
-  const end = new Date(now); end.setHours(24, 0, 0, 0)
-  const s = Math.max(0, Math.floor((end - now) / 1000))
-  return (
-    <span className="countdown">
-      {[Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].map((v, i) => <b key={i}>{String(v).padStart(2, '0')}</b>)}
-    </span>
+    <section className={'hero ' + slide.photo} aria-label="Chương trình nổi bật">
+      <img className="slide-image" src={photo(slide.photo, 1250)} alt="" fetchPriority={index === 0 ? 'high' : 'auto'} />
+      <div className="slide">
+        <span>{slide.tag}</span>
+        <h1>{slide.title}</h1>
+        <p>{slide.description}</p>
+        <Link to={slide.to} className="btn orange pill">{slide.action}</Link>
+      </div>
+      <div className="hero-controls">
+        <button aria-label="Banner trước" onClick={() => step(-1)}><Icon name="left" size={16} /></button>
+        <div className="dots">{SLIDES.map((item, i) => (
+          <button key={item.photo} aria-label={item.tag} aria-pressed={i === index} onClick={() => setIndex(i)} />
+        ))}</div>
+        <button aria-label="Banner sau" onClick={() => step(1)}><Icon name="right" size={16} /></button>
+      </div>
+    </section>
   )
 }
 
 export default function Home() {
   const { meta, storeId, store, setStorePicker, openAdvisor, customer } = useApp()
   const [tab, setTab] = useState(0)
+  const [bestDepartment, setBestDepartment] = useState('')
   const [reco, setReco] = useState(null)
-  const flash = useProducts({ sort: 'discount', limit: 5, storeId })
-  const tabbed = useProducts({ ...TABS[tab][1], limit: 10, storeId })
-  const best = useProducts({ sort: 'popular', limit: 10, storeId })
+  const deals = useProducts({ ...DEALS, limit: 5, storeId })
+  const tabbed = useProducts({ ...TABS[tab][1], limit: 5, storeId })
+  const best = useProducts({ sort: 'popular', department: bestDepartment, limit: 5, storeId })
   const all = useProducts({ limit: 1 })
 
   useEffect(() => {
+    let alive = true
     api('/api/products/recommended' + qs({ viewed: readList('gdn_viewed'), q: readList('gdn_q').slice(0, 3).join(' '), storeId, limit: 5 }))
-      .then(setReco).catch(() => setReco(null))
+      .then((data) => alive && setReco({ data })).catch((e) => alive && setReco({ error: e.message }))
+    return () => { alive = false }
   }, [storeId, customer])
 
-  const brands = all?.facets.brands.slice().sort((a, b) => b.count - a.count).slice(0, 12) || []
+  const brands = all?.data?.facets.brands.slice().sort((a, b) => b.count - a.count).slice(0, 12) || []
   const face = meta.departments.find((d) => d.code === 'FACE')
 
   return (
@@ -98,25 +106,31 @@ export default function Home() {
       <div className="hero-row">
         <Carousel />
         <div className="side-banners">
-          <Link to="/voucher" className="side a photo" style={photoBg('voucher', 'rgba(255,227,199,.96), rgba(255,227,199,.55)', 700)}><b>Voucher đến 100K</b><span>Cho đơn từ 699K</span></Link>
-          <Link to="/stores" className="side b photo" style={photoBg('pickup', 'rgba(229,244,234,.96), rgba(229,244,234,.5)', 700)}><b>Nhận tại cửa hàng</b><span>Giữ hàng, trả tại quầy</span></Link>
+          <Link to="/voucher" className="side a">
+            <span><b>Voucher đến 100K</b><small>Cho đơn từ 699K</small><em>Xem voucher</em></span>
+            <i><Icon name="ticket" size={39} /></i>
+          </Link>
+          <Link to="/stores" className="side b">
+            <span><b>Nhận tại cửa hàng</b><small>Kiểm tra hàng trước khi đặt</small><em>Tìm cửa hàng</em></span>
+            <i><Icon name="store" size={39} /></i>
+          </Link>
         </div>
       </div>
 
-      <div className="quickgrid">
+      <nav className="quickgrid" aria-label="Ưu đãi và tiện ích">
         {QUICK.map(([icon, label, to]) => (
           <Link key={label} to={to}><span><Icon name={icon} size={24} /></span>{label}</Link>
         ))}
-      </div>
+      </nav>
 
       <div className="shortcut-row">
         <button className="shortcut ai" onClick={() => openAdvisor()}>
-          <Icon name="sparkle" size={28} />
+          <Icon name="sparkle" size={26} />
           <span><b>AI Beauty Advisor</b><small>Gợi ý theo loại da, nhu cầu và ngân sách</small></span>
           <em>Bắt đầu</em>
         </button>
         <button className="shortcut" onClick={() => setStorePicker({})}>
-          <Icon name="store" size={28} />
+          <Icon name="store" size={26} />
           <span><b>{store ? 'Guardian ' + store.name : 'Chọn cửa hàng của bạn'}</b><small>{store ? store.address : 'Xem hàng còn tại cửa hàng trước khi đến'}</small></span>
           <em>{store ? 'Đổi' : 'Chọn'}</em>
         </button>
@@ -124,42 +138,23 @@ export default function Home() {
 
       <section className="flash">
         <header>
-          <h2><Icon name="bolt" fill="currentColor" /> Duy Nhất <i>FLASH SALE</i></h2>
-          <Countdown />
-          <Link to="/search?sort=discount" className="seeall">Xem tất cả</Link>
+          <h2><Icon name="bolt" fill="currentColor" /> Ưu đãi nổi bật</h2>
+          <Link to={DEALS_URL} className="seeall">Xem tất cả</Link>
         </header>
-        {flash && <ProductGrid items={flash.items} />}
+        <HomeProducts result={deals} />
       </section>
 
       <section className="block">
-        <div className="tabs center" role="tablist">
-          {TABS.map(([label], i) => <button key={label} role="tab" aria-selected={tab === i} className={tab === i ? 'on' : ''} onClick={() => setTab(i)}>{label}</button>)}
+        <header><h2>Mua sắm theo ưu đãi</h2><Link to={TABS[tab][2]} className="more">Xem tất cả</Link></header>
+        <div className="tabs" role="group" aria-label="Loại ưu đãi">
+          {TABS.map(([label], i) => <button key={label} aria-pressed={tab === i} className={tab === i ? 'on' : ''} onClick={() => setTab(i)}>{label}</button>)}
         </div>
-        {tabbed ? <ProductGrid items={tabbed.items} /> : <p className="loading">Đang tải…</p>}
+        <HomeProducts result={tabbed} />
       </section>
 
       <section className="block" id="lua-chon">
-        <header><h2>{reco?.personalized ? 'Gợi ý dành cho bạn' : 'Lựa chọn cho bạn'}</h2>
-          <small>{reco?.personalized ? 'Dựa trên sản phẩm bạn đã xem, tìm kiếm và mua' : 'Xem vài sản phẩm để nhận gợi ý riêng'}</small></header>
-        {reco && <ProductGrid items={reco.items} />}
-      </section>
-
-      <section className="block skinshop">
-        <header><h2>Mua theo loại da</h2></header>
-        <div className="tiles five">
-          {meta.skinTypes.map((s) => (
-            <Link key={s.code} to={`/c/${face.slug}?skin=${s.code}`} className="tile"><span><Icon name="face" size={28} /></span>Da {s.name.toLowerCase()}</Link>
-          ))}
-        </div>
-        <header><h2>Mua theo vấn đề da</h2></header>
-        <div className="chiprow">
-          {meta.concerns.map((c) => <Link key={c.code} to={`/c/${face.slug}?concern=${c.code}`} className="chip soft"><Icon name="drop" size={14} /> {c.name}</Link>)}
-        </div>
-      </section>
-
-      <section className="block">
-        <header><h2>Sản phẩm bán chạy</h2><Link to="/search?sort=popular" className="more">Xem tất cả</Link></header>
-        {best && <ProductGrid items={best.items} />}
+        <header><h2>{reco?.data?.personalized ? 'Gợi ý dành cho bạn' : 'Lựa chọn cho bạn'}</h2></header>
+        <HomeProducts result={reco} />
       </section>
 
       <section className="block">
@@ -169,6 +164,23 @@ export default function Home() {
         </div>
       </section>
 
+      {face && (
+        <section className="block skinshop">
+          <header><h2>Mua theo loại da</h2></header>
+          <div className="tiles five">
+            {meta.skinTypes.map((s) => (
+              <Link key={s.code} to={'/c/' + face.slug + qs({ skin: s.code })} className="tile">
+                <span><Icon name="face" size={28} /></span>Da {s.name.toLowerCase()}
+              </Link>
+            ))}
+          </div>
+          <header><h2>Mua theo vấn đề da</h2></header>
+          <div className="chiprow">
+            {meta.concerns.map((c) => <Link key={c.code} to={'/c/' + face.slug + qs({ concern: c.code })} className="chip soft"><Icon name="drop" size={14} /> {c.name}</Link>)}
+          </div>
+        </section>
+      )}
+
       <section className="block">
         <header><h2>Danh mục quan tâm</h2></header>
         <div className="tiles seven">
@@ -176,6 +188,18 @@ export default function Home() {
             <Link key={d.code} to={'/c/' + d.slug} className="tile"><span><Icon name={['face', 'sparkle', 'drop', 'shield', 'tube', 'heart', 'user'][i]} size={28} /></span>{d.name}</Link>
           ))}
         </div>
+      </section>
+
+      <section className="block">
+        <header>
+          <h2>Sản phẩm bán chạy</h2>
+          <select aria-label="Ngành hàng bán chạy" value={bestDepartment} onChange={(e) => setBestDepartment(e.target.value)}>
+            <option value="">Mọi ngành hàng</option>
+            {meta.departments.map((d) => <option key={d.code} value={d.slug}>{d.name}</option>)}
+          </select>
+          <Link to={(bestDepartment ? '/c/' + bestDepartment : '/search') + '?sort=popular'} className="more">Xem tất cả</Link>
+        </header>
+        <HomeProducts result={best} />
       </section>
 
       <section className="block">

@@ -8,29 +8,36 @@ export default function Refill() {
   const { customer, requireLogin, toast } = useApp()
   const [params] = useSearchParams()
   const [products, setProducts] = useState([])
-  const [productId, setProductId] = useState(Number(params.get('productId')) || null)
+  const requestedProduct = Number(params.get('productId'))
+  const [productId, setProductId] = useState(null)
   const [input, setInput] = useState({ doseMl: 2, timesPerDay: 2, leadDays: 3 })
   const [est, setEst] = useState(null)
+  const [estimateError, setEstimateError] = useState('')
   const [reminders, setReminders] = useState([])
 
   useEffect(() => {
+    let alive = true
     api('/api/products').then((r) => {
-      setProducts(r.items)
-      if (!productId && r.items.length) setProductId(r.items[0].id)
+      if (!alive) return
+      const eligible = r.items.filter((p) => p.liquidVolume && p.category !== 'SUPPLEMENT')
+      setProducts(eligible)
+      setProductId(eligible.find((p) => p.id === requestedProduct)?.id ?? eligible[0]?.id ?? null)
+      if (!eligible.length) setEstimateError('Chưa có sản phẩm chăm sóc với dung tích theo ml.')
+    }).catch((e) => {
+      if (alive) setEstimateError(e.message)
     })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
-  // Đổi sản phẩm -> lấy nhịp dùng gợi ý từ nhãn
-  useEffect(() => {
-    if (!productId) return
-    api('/api/products/' + productId).then((d) =>
-      setInput((i) => ({ ...i, doseMl: Number(d.defaultDoseMl), timesPerDay: d.defaultTimesPerDay })))
-  }, [productId])
+    return () => { alive = false }
+  }, [requestedProduct])
 
   useEffect(() => {
     if (!productId) return
-    api('/api/refill/estimate', { method: 'POST', body: { productId, ...input } }).then(setEst).catch(() => setEst(null))
+    let alive = true
+    setEst(null)
+    setEstimateError('')
+    api('/api/refill/estimate', { method: 'POST', body: { productId, ...input } })
+      .then((result) => { if (alive) setEst(result) })
+      .catch((e) => { if (alive) setEstimateError(e.message) })
+    return () => { alive = false }
   }, [productId, input])
 
   const loadReminders = () => customer && api('/api/refill/reminders').then(setReminders)
@@ -96,7 +103,7 @@ export default function Refill() {
               <button className="btn orange" onClick={enable}>Bật lịch nhắc</button>
               <p className="small">{est.note} Bạn có thể sửa nhịp dùng hoặc tắt bất cứ lúc nào.</p>
             </>
-          ) : <p className="loading">Đang tính…</p>}
+          ) : estimateError ? <p className="err">{estimateError}</p> : <p className="loading">Đang tính…</p>}
         </div>
       </div>
 

@@ -24,7 +24,7 @@ public final class OrderDtos {
             @Pattern(regexp = "^$|^0\\d{9}$", message = "Số điện thoại người nhận thay chưa đúng") String pickupPersonPhone) {}
 
     public record OrderLine(Long productId, String productName, String sku, int volumeMl, String volumeLabel,
-                            String brand, String imageUrl, String tint, int unitPrice, int quantity, int lineTotal) {}
+                            String brand, String category, String imageUrl, String tint, int unitPrice, int quantity, int lineTotal) {}
 
     public record StatusStep(String status, String label, boolean done, boolean current, LocalDateTime at) {}
 

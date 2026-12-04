@@ -1,7 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
 import Layout from './components/Layout'
 import Account from './pages/Account'
-import { Awards, BuyOneGetOne, Combo, Exclusive, Member, NewArrivals, Travel } from './pages/Collections'
+import { Awards, Combo, Exclusive, Member, NewArrivals, Travel } from './pages/Collections'
 import { GuideArticle, GuideList } from './pages/Guide'
 import Orders from './pages/Orders'
 import Vouchers from './pages/Vouchers'
@@ -44,7 +44,7 @@ export default function App() {
         <Route path="/combo" element={<Combo />} />
         <Route path="/hang-moi-ve" element={<NewArrivals />} />
         <Route path="/du-lich" element={<Travel />} />
-        <Route path="/mua-1-tang-1" element={<BuyOneGetOne />} />
+        <Route path="/mua-1-tang-1" element={<Navigate to="/qua-tang" replace />} />
         <Route path="/hoi-cam" element={<Member />} />
         <Route path="/cam-nang" element={<GuideList />} />
         <Route path="/cam-nang/:slug" element={<GuideArticle />} />

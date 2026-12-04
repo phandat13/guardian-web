@@ -14,16 +14,32 @@ export default function Routine() {
 
   // Lấy khung routine; nếu đã đăng nhập và có routine trên server -> dùng bản server
   useEffect(() => {
-    api('/api/routine').then((r) => {
-      setTemplate(r)
-      setSaved(r.saved)
+    let alive = true
+    api('/api/routine').then(async (r) => {
+      const next = { MORNING: {}, EVENING: {} }
       if (r.saved) {
-        const d = { MORNING: {}, EVENING: {} }
-        ;[...r.morning, ...r.evening].forEach((s) => { if (s.product) d[s.period][s.category] = s.product })
-        setDraft(d); saveDraft(d)
+        for (const step of [...r.morning, ...r.evening]) {
+          if (step.product) next[step.period][step.category] = step.product
+        }
+      } else {
+        const previous = loadDraft()
+        await Promise.all(Object.entries(previous).flatMap(([phase, steps]) => Object.entries(steps).map(async ([category, product]) => {
+          try {
+            const detail = await api('/api/products/' + product.id)
+            next[phase][category] = detail.product
+          } catch (e) {
+            if (e.status !== 404) next[phase][category] = product
+          }
+        })))
       }
-    })
-  }, [customer])
+      if (!alive) return
+      setDraft(next)
+      saveDraft(next)
+      setSaved(r.saved)
+      setTemplate(r)
+    }).catch((e) => { if (alive) toast(e.message) })
+    return () => { alive = false }
+  }, [customer, toast])
 
   if (!template) return <p className="loading">Đang tải…</p>
   const steps = period === 'MORNING' ? template.morning : template.evening

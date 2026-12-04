@@ -1,13 +1,5 @@
-# Ảnh sản phẩm thật
+# Ảnh sản phẩm
 
-Thả ảnh vào thư mục này, đặt tên theo **SKU** của sản phẩm (xem SKU ở trang sản phẩm hoặc cột `products.sku`):
+Danh mục hiện hành dùng ảnh giới thiệu từ Guardian Việt Nam. Ảnh lưu tại `frontend/public/images/catalog` theo SKU nguồn, còn trang chi tiết dẫn về từng trang sản phẩm gốc.
 
-    3033628.jpg      ảnh chính
-    3033628-2.jpg    ảnh phụ thứ 2 (thumbnail ở trang sản phẩm)
-    3033628-3.jpg    ảnh phụ thứ 3
-
-Nhận .jpg, .jpeg, .png, .webp. Chạy lại `npm run dev` hoặc `npm run build` là ảnh tự hiện,
-không cần sửa code hay database. Sản phẩm chưa có ảnh vẫn dùng hình minh hoạ.
-
-Chỉ dùng ảnh nhóm tự chụp hoặc ảnh có quyền sử dụng (ví dụ ảnh hãng cấp cho đối tác, ảnh stock có giấy phép).
-Ảnh nên vuông, nền sáng, khoảng 800 × 800 px.
+Nếu nhóm nhận thêm ảnh từ nhãn hàng, đặt ảnh thay thế hoặc ảnh phụ trong thư mục này theo SKU hiển thị trên bản mẫu, ví dụ `GDN-3026117.webp`, `GDN-3026117-2.webp` và `GDN-3026117-3.webp`. Hỗ trợ JPG, PNG và WebP.

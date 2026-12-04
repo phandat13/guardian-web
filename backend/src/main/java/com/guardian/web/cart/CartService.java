@@ -88,7 +88,10 @@ public class CartService {
                 .filter(i -> i.getProduct().getId().equals(productId))
                 .findFirst().orElseThrow(() -> ApiException.notFound("Sản phẩm trong giỏ"));
         if (quantity <= 0) cart.getItems().remove(item);
-        else item.setQuantity(quantity);
+        else {
+            if (!item.getProduct().isActive()) throw ApiException.badRequest("PRODUCT_RETIRED", "Sản phẩm đã được gỡ khỏi danh mục. Vui lòng xóa khỏi giỏ.");
+            item.setQuantity(quantity);
+        }
         touch(cart);
         return toDto(cart);
     }
@@ -193,9 +196,9 @@ public class CartService {
             Product p = i.getProduct();
             int available = qtyAtStore.getOrDefault(p.getId(), 0);
             int unit = p.priceFor(member);
-            return new CartLine(p.getId(), p.getSku(), p.getBrand(), p.getName(), p.getVolumeLabel(), p.getImageUrl(),
+            return new CartLine(p.getId(), p.getSku(), p.getBrand(), p.getName(), p.getCategory().name(), p.getVolumeLabel(), p.getImageUrl(),
                     p.getTint(), unit, p.getPrice(), p.getOriginalPrice(), p.getMemberPrice(),
-                    i.getQuantity(), unit * i.getQuantity(), available, available >= i.getQuantity(),
+                    i.getQuantity(), unit * i.getQuantity(), available, p.isActive() && available >= i.getQuantity(), p.isActive(),
                     extras.promotions(p.getId()).stream().map(g -> g.giftName()).toList());
         }).toList();
 
@@ -203,6 +206,7 @@ public class CartService {
 
         String blocking = null;
         if (lines.isEmpty()) blocking = "Giỏ đang trống";
+        else if (lines.stream().anyMatch(l -> !l.active())) blocking = "Vui lòng xóa sản phẩm đã gỡ khỏi giỏ trước khi thanh toán.";
         else if (cart.getDeliveryMode() == DeliveryMode.PICKUP && store == null) blocking = "Vui lòng chọn cửa hàng nhận";
         else if (cart.getDeliveryMode() == DeliveryMode.PICKUP && !storeCanFulfill)
             blocking = "Điểm đã chọn thiếu hàng. Đổi điểm, giảm số lượng hoặc chọn giao tận nơi.";
