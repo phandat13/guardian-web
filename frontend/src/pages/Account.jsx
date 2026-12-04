@@ -1,69 +1,134 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { api, fmtDateTime, money } from '../api/client'
+import { Link } from 'react-router-dom'
+import { api, money } from '../api/client'
+import AccountNav from '../components/AccountNav'
+import Crumbs from '../components/Crumbs'
+import Icon from '../components/Icon'
+import ProductArt from '../components/ProductArt'
 import { useApp } from '../context/AppContext'
 
-export default function Account() {
-  const { customer, requireLogin, logout } = useApp()
-  const nav = useNavigate()
-  const [orders, setOrders] = useState([])
-  const last = JSON.parse(localStorage.getItem('gdn_last_order') || 'null')
-  const [lookup, setLookup] = useState({ code: last?.code || '', phone: last?.phone || '' })
+const mask = (s) => (s && s.length > 6 ? s.slice(0, 3) + '****' + s.slice(-3) : s)
 
+/** Thông tin tài khoản Hội Cam (bấm "Chào, ..." ở header sẽ vào đây). */
+export default function Account() {
+  const { customer, requireLogin, setCustomer, wishlist, toggleWish, toast, cart, store, logout } = useApp()
+  const [orders, setOrders] = useState(null)
+  const [wished, setWished] = useState([])
+  const [name, setName] = useState('')
+  const [saving, setSaving] = useState(false)
+
+  useEffect(() => { setName(customer?.fullName || '') }, [customer])
   useEffect(() => {
-    if (customer) api('/api/orders/me').then(setOrders)
-    else setOrders([])
+    if (customer) api('/api/orders/me').then(setOrders).catch(() => setOrders([]))
+    else setOrders(null)
   }, [customer])
+  useEffect(() => {
+    Promise.all(wishlist.slice(0, 8).map((id) => api('/api/products/' + id).then((r) => r.product).catch(() => null)))
+      .then((r) => setWished(r.filter(Boolean)))
+  }, [wishlist])
+
+  async function save(e) {
+    e.preventDefault()
+    setSaving(true)
+    try {
+      setCustomer(await api('/api/auth/me', { method: 'PATCH', body: { fullName: name.trim() } }))
+      toast('Đã lưu thông tin')
+    } catch (err) { toast(err.message) } finally { setSaving(false) }
+  }
+
+  const active = orders?.filter((o) => !['COMPLETED', 'CANCELLED'].includes(o.status)) || []
+  const vouchers = cart?.vouchers?.filter((v) => v.eligible).length ?? 0
 
   return (
-    <>
-      <div className="crumb">Tài khoản / Đơn hàng</div>
-      <h1 className="title">Đơn của tôi</h1>
-      <div className="pair">
-        <div className="box">
-          <h2>Tra cứu đơn</h2>
-          <p className="small">Khách vãng lai: nhập mã đơn và số điện thoại đặt hàng.</p>
-          <div className="fields">
-            <label>Mã đơn<input value={lookup.code} onChange={(e) => setLookup({ ...lookup, code: e.target.value.trim() })} placeholder="GDN-..." /></label>
-            <label>Số điện thoại<input value={lookup.phone} onChange={(e) => setLookup({ ...lookup, phone: e.target.value.trim() })} /></label>
-          </div>
-          <br />
-          <button className="primary" onClick={() => nav(`/orders/${lookup.code}?phone=${lookup.phone}`)}>Xem đơn</button>
+    <div className="wrap">
+      <Crumbs items={[['Tài khoản']]} />
+      <div className="account">
+        <AccountNav />
+        <div>
+          <h1 className="page-title">Thông tin tài khoản</h1>
 
-          {customer && (
-            <>
-              <div className="rule" />
-              <h2>Đơn gần đây</h2>
-              {orders.length === 0 && <p className="muted">Chưa có đơn nào.</p>}
-              {orders.map((o) => (
-                <div className="step" key={o.code}>
-                  <button className="textbtn" onClick={() => nav('/orders/' + o.code)}>{o.code}</button> · {o.statusLabel}<br />
-                  <small>{fmtDateTime(o.createdAt)} · {money(o.total)} · {o.deliveryMode === 'PICKUP' ? 'Nhận tại ' + o.store?.name : 'Giao tận nơi'}</small>
+          {!customer ? (
+            <div className="card join-card">
+              <div>
+                <h3>Bạn chưa đăng nhập Hội Cam</h3>
+                <p>Đăng nhập bằng số điện thoại, Zalo hoặc email (OTP) để xem thông tin tài khoản, dùng giá thành viên và mã HOICAM33, lưu routine và lịch nhắc mua lại.</p>
+                <div className="chiprow">
+                  <button className="btn orange" onClick={() => requireLogin()}>Đăng nhập / Đăng ký</button>
+                  <Link to="/account/orders" className="btn ghost">Tra cứu đơn không cần đăng nhập</Link>
                 </div>
-              ))}
-            </>
-          )}
-        </div>
-        <div className="box">
-          <h2>Hội Cam</h2>
-          {customer ? (
-            <>
-              <p>Đã đăng nhập: <b>{customer.phone}</b>{customer.member && ' · Thành viên Hội Cam'}</p>
-              <div className="ctas">
-                <button className="secondary" onClick={() => nav('/routine')}>Routine của tôi</button>
-                <button className="secondary" onClick={() => nav('/refill')}>Lịch nhắc mua lại</button>
               </div>
-              <br />
-              <button className="textbtn" onClick={logout}>Đăng xuất</button>
-            </>
+              <ul className="perks">
+                <li><Icon name="tag" /> Giá riêng cho thành viên</li>
+                <li><Icon name="ticket" /> Voucher Hội Cam</li>
+                <li><Icon name="clock" /> Nhắc mua lại đúng lúc</li>
+              </ul>
+            </div>
           ) : (
             <>
-              <p>Đăng nhập bằng số điện thoại + OTP để dùng giá thành viên, lưu routine và lịch nhắc. Không bắt buộc tải app.</p>
-              <button className="primary" onClick={() => requireLogin()}>Đăng nhập / Đăng ký</button>
+              <div className="member-card">
+                <div>
+                  <small>THÀNH VIÊN HỘI CAM</small>
+                  <b>{customer.fullName || 'Bạn chưa đặt tên'}</b>
+                  <span>{customer.phone ? 'SĐT ' + mask(customer.phone) : customer.email}</span>
+                </div>
+                <div className="member-stats">
+                  <Link to="/account/orders"><b>{orders ? orders.length : '…'}</b><span>Đơn hàng</span></Link>
+                  <Link to="/account/orders"><b>{active.length}</b><span>Đang xử lý</span></Link>
+                  <Link to="/voucher"><b>{vouchers}</b><span>Voucher dùng được</span></Link>
+                  <a href="#yeu-thich"><b>{wishlist.length}</b><span>Yêu thích</span></a>
+                </div>
+              </div>
+
+              <form className="card" onSubmit={save}>
+                <h3>Thông tin cá nhân</h3>
+                <div className="field-row">
+                  <label className="field"><span>Họ và tên</span>
+                    <input value={name} maxLength={100} placeholder="Nhập họ tên để điền sẵn khi đặt hàng" onChange={(e) => setName(e.target.value)} />
+                  </label>
+                  <label className="field"><span>Số điện thoại</span><input value={customer.phone || 'Chưa có'} disabled /></label>
+                  <label className="field"><span>Email</span><input value={customer.email || 'Chưa có'} disabled /></label>
+                </div>
+                <p className="tiny">Số điện thoại / email là thông tin đăng nhập OTP nên không sửa ở đây (bản mẫu).</p>
+                <div className="chiprow">
+                  <button className="btn orange" disabled={saving || name.trim() === (customer.fullName || '')}>{saving ? 'Đang lưu…' : 'Lưu thay đổi'}</button>
+                  <button type="button" className="btn ghost" onClick={logout}><Icon name="logout" size={16} /> Đăng xuất</button>
+                </div>
+              </form>
+
+              <div className="card">
+                <h3>Đơn đang xử lý</h3>
+                {orders && active.length === 0 && <p className="muted">Không có đơn nào đang xử lý. <Link className="textbtn" to="/account/orders">Xem tất cả đơn</Link></p>}
+                {active.slice(0, 3).map((o) => (
+                  <Link key={o.code} to={'/orders/' + o.code} className="order-row">
+                    <div><b>{o.code}</b><small>{o.deliveryMode === 'PICKUP' ? 'Nhận tại ' + o.store?.name : 'Giao tận nơi'}</small></div>
+                    <span className="status-pill">{o.statusLabel}</span>
+                    <b>{money(o.total)}</b>
+                  </Link>
+                ))}
+              </div>
             </>
           )}
+
+          <div className="shortcut-grid">
+            {[['/account/orders', 'box', 'Đơn hàng'], ['/voucher', 'ticket', 'Voucher'], ['/routine', 'list', 'Routine'],
+              ['/refill', 'clock', 'Nhắc mua lại'], ['/stores', 'pin', store ? 'Guardian ' + store.name : 'Chọn cửa hàng'], ['/hoi-cam', 'tag', 'Ưu đãi Hội Cam']]
+              .map(([to, icon, label]) => <Link key={to} to={to}><span><Icon name={icon} size={22} /></span>{label}</Link>)}
+          </div>
+
+          <div className="card" id="yeu-thich">
+            <h3>Sản phẩm yêu thích</h3>
+            {wished.length === 0 && <p className="muted">Bấm ♡ ở trang sản phẩm để lưu vào đây.</p>}
+            {wished.map((p) => (
+              <div key={p.id} className="order-row">
+                <span className="thumb"><ProductArt p={p} /></span>
+                <Link to={'/products/' + p.id}><b>{p.brand} {p.name}</b><small>{p.volumeLabel}</small></Link>
+                <b className="price">{money(p.price)}</b>
+                <button className="iconbtn" aria-label="Bỏ yêu thích" onClick={() => toggleWish(p.id)}><Icon name="x" /></button>
+              </div>
+            ))}
+          </div>
         </div>
       </div>
-    </>
+    </div>
   )
 }

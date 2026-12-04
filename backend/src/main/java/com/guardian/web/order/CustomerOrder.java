@@ -39,6 +39,17 @@ public class CustomerOrder {
     private String recipientName;
     private String phone;
     private String address;
+    private String email;
+
+    /** Người nhận thay (đọc mã nhận hàng tại quầy). */
+    @Column(name = "pickup_person_name")
+    private String pickupPersonName;
+    @Column(name = "pickup_person_phone")
+    private String pickupPersonPhone;
+
+    /** Khác null = sản phẩm bị hết trong lúc soạn, đang chờ khách chọn phương án. */
+    @Column(name = "issue_product_id")
+    private Long issueProductId;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "payment_method")

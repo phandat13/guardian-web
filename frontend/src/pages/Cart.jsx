@@ -1,84 +1,74 @@
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { money } from '../api/client'
-import { useApp } from '../context/AppContext'
+import Crumbs from '../components/Crumbs'
+import Icon from '../components/Icon'
+import OrderSummary from '../components/OrderSummary'
 import ProductArt from '../components/ProductArt'
-import ReceiveOptions from '../components/ReceiveOptions'
-import CartTotals from '../components/CartTotals'
+import { useApp } from '../context/AppContext'
 
 export default function Cart() {
-  const { cart, updateQty, applyVoucher, removeVoucher, requireLogin, toast } = useApp()
+  const { cart, customer, requireLogin, updateQty, toast, store, setStorePicker, clearStore } = useApp()
   const nav = useNavigate()
-  if (!cart) return <p className="loading">Đang tải…</p>
+  if (!cart) return <p className="loading">Đang tải giỏ hàng…</p>
 
-  if (!cart.items.length) {
+  const change = (id, q) => updateQty(id, q).catch((e) => toast(e.message))
+
+  if (cart.items.length === 0) {
     return (
-      <>
-        <div className="crumb">Mua sắm / Giỏ hàng</div>
-        <h1 className="title">Giỏ hàng của bạn</h1>
-        <div className="box"><p>Giỏ đang trống.</p><button className="primary" onClick={() => nav('/search')}>Tìm sản phẩm</button></div>
-      </>
+      <div className="wrap empty">
+        <Icon name="bag" size={56} />
+        <h2>Giỏ hàng đang trống</h2>
+        <Link to="/search" className="btn orange">Tiếp tục mua sắm</Link>
+      </div>
     )
   }
 
-  const safe = (fn) => async (...a) => { try { await fn(...a) } catch (e) { toast(e.message) } }
-
   return (
-    <>
-      <div className="crumb">Mua sắm / Giỏ hàng</div>
-      <h1 className="title">Giỏ hàng của bạn</h1>
-      <div className="pair">
-        <div>
-          <div className="box vertical">
-            {cart.items.map((i) => (
-              <div key={i.productId} className="cartitem">
-                <ProductArt p={{ ...i }} />
-                <div>
-                  <b>{i.name}</b><br />
-                  <small>{i.volumeLabel} · {money(i.unitPrice)}</small>
-                  {cart.deliveryMode === 'PICKUP' && !i.enoughAtStore && (
-                    <div><small className="err">Cửa hàng chỉ còn {i.availableAtStore}</small></div>
-                  )}
-                  <div>
-                    <button className="mini" onClick={safe(() => updateQty(i.productId, i.quantity - 1))}>−</button>{' '}
-                    {i.quantity}{' '}
-                    <button className="mini" onClick={safe(() => updateQty(i.productId, i.quantity + 1))}>+</button>
-                  </div>
-                </div>
-                <b>{money(i.lineTotal)}</b>
+    <div className="wrap">
+      <Crumbs items={[['Giỏ hàng']]} />
+      <h1 className="page-title">Giỏ hàng ({cart.itemCount} sản phẩm)</h1>
+      {!customer && cart.memberSaving > 0 && (
+        <div className="member-box"><Icon name="user" />
+          <span>Xác thực OTP Hội Cam để tiết kiệm thêm <b>{money(cart.memberSaving)}</b>. Giỏ hàng được giữ nguyên.</span>
+          <button className="textbtn" onClick={() => requireLogin()}>Xác thực</button>
+        </div>
+      )}
+      <div className="two-col">
+        <div className="card cart-lines">
+          {cart.items.map((l) => (
+            <div key={l.productId} className="line">
+              <span className="thumb lg"><ProductArt p={l} /></span>
+              <div className="line-info">
+                <Link to={'/products/' + l.productId}>{l.brand} {l.name} {l.volumeLabel}</Link>
+                <span><b className="price">{money(l.unitPrice)}</b>{l.originalPrice > l.unitPrice && <s>{money(l.originalPrice)}</s>}</span>
+                {l.gifts.map((g) => <small key={g} className="gift-line"><Icon name="gift" size={12} /> Tặng: {g}</small>)}
+                {cart.deliveryMode === 'PICKUP' && store && !l.enoughAtStore && (
+                  <small className="err">Guardian {store.name} chỉ còn {l.availableAtStore}</small>
+                )}
               </div>
-            ))}
-          </div>
-
-          <div className="box"><h2>Cách nhận hàng</h2><ReceiveOptions from="cart" /></div>
-
-          {cart.vouchers.map((v) => (
-            <div className="box" key={v.code}>
-              <h3>{v.title}</h3>
-              <p>{v.description}</p>
-              <p className="small">{v.message}</p>
-              {v.memberOnly && !cart.member && (
-                <button className="secondary" onClick={() => requireLogin()}>Đăng nhập Hội Cam bằng OTP</button>
-              )}
-              {v.eligible && (
-                <button className="secondary" onClick={safe(() => (v.applied ? removeVoucher() : applyVoucher(v.code)))}>
-                  {v.applied ? 'Bỏ mã' : 'Áp dụng mã'}
-                </button>
-              )}
+              <div className="qty">
+                <button aria-label="Giảm số lượng" onClick={() => change(l.productId, l.quantity - 1)}>−</button>
+                <span>{l.quantity}</span>
+                <button aria-label="Tăng số lượng" disabled={l.quantity >= 20} onClick={() => change(l.productId, l.quantity + 1)}>+</button>
+              </div>
+              <b className="line-total">{money(l.lineTotal)}</b>
+              <button className="iconbtn" aria-label={'Xóa ' + l.name} onClick={() => change(l.productId, 0)}><Icon name="x" /></button>
             </div>
           ))}
+          <div className="cart-store">
+            <Icon name="store" />
+            <span>{store ? <>Cửa hàng đã chọn: <b>Guardian {store.name}</b></> : 'Chưa chọn cửa hàng nhận'}</span>
+            <button className="textbtn" onClick={() => setStorePicker({})}>{store ? 'Đổi' : 'Chọn'}</button>
+            {store && <button className="textbtn muted-link" onClick={() => clearStore().catch((e) => toast(e.message))}>Bỏ chọn</button>}
+          </div>
         </div>
-
-        <div className="box sticky">
-          <h2>Chi tiết giỏ</h2>
-          <CartTotals cart={cart} />
-          <div className="rule" />
-          {cart.canCheckout ? (
-            <button className="primary" onClick={() => nav('/checkout')}>Mua không cần đăng nhập →</button>
-          ) : (
-            <p className="message">{cart.blockingReason}</p>
-          )}
+        <div>
+          <OrderSummary>
+            <button className="btn orange block big" onClick={() => nav('/checkout')}>Tiến hành đặt hàng</button>
+            <small>Không cần đăng nhập để đặt hàng.</small>
+          </OrderSummary>
         </div>
       </div>
-    </>
+    </div>
   )
 }

@@ -1,5 +1,7 @@
 package com.guardian.web.cart;
 
+import com.guardian.web.common.StockLevel;
+import com.guardian.web.catalog.CatalogExtras;
 import com.guardian.web.auth.Customer;
 import com.guardian.web.auth.CustomerRepository;
 import com.guardian.web.cart.CartDtos.*;
@@ -27,8 +29,9 @@ public class CartService {
     private final InventoryRepository inventoryRepo;
     private final VoucherRepository voucherRepo;
     private final CustomerRepository customerRepo;
+    private final CatalogExtras extras;
 
-    @Value("${app.shipping-fee:19000}")
+    @Value("${app.shipping-fee:0}")
     private int shippingFee;
 
     // ---------------- Thao tác giỏ ----------------
@@ -37,7 +40,8 @@ public class CartService {
         Cart cart = new Cart();
         cart.setId(UUID.randomUUID().toString());
         cart.setDeliveryMode(DeliveryMode.PICKUP);
-        cart.setStore(storeRepo.findAll(Sort.by("id")).stream().findFirst().orElse(null));
+        // Chưa chọn cửa hàng cho tới khi khách tự chọn
+        cart.setStore(null);
         if (customer != null) cart.setCustomer(customerRepo.getReferenceById(customer.getId()));
         touch(cart);
         return toDto(cartRepo.save(cart));
@@ -70,6 +74,13 @@ public class CartService {
         return toDto(cart);
     }
 
+    /** "Thường mua cùng nhau": thêm nhiều sản phẩm trong một lần, lỗi thì không thêm món nào. */
+    public CartDto addItems(String cartId, List<Long> productIds) {
+        CartDto dto = null;
+        for (Long id : productIds) dto = addItem(cartId, new AddItem(id, 1));
+        return dto;
+    }
+
     /** quantity = 0 nghĩa là xóa khỏi giỏ. */
     public CartDto updateQuantity(String cartId, Long productId, int quantity) {
         Cart cart = load(cartId);
@@ -88,6 +99,14 @@ public class CartService {
         if (req.storeId() != null) {
             cart.setStore(storeRepo.findById(req.storeId()).orElseThrow(() -> ApiException.notFound("Cửa hàng")));
         }
+        touch(cart);
+        return toDto(cart);
+    }
+
+    /** Bỏ chọn cửa hàng nhận (khách muốn chọn lại hoặc chưa quyết định). */
+    public CartDto clearStore(String cartId) {
+        Cart cart = load(cartId);
+        cart.setStore(null);
         touch(cart);
         return toDto(cart);
     }
@@ -119,17 +138,26 @@ public class CartService {
 
     /** Danh sách cửa hàng + cửa hàng nào đủ hàng cho TOÀN BỘ giỏ. */
     @Transactional(readOnly = true)
-    public List<StoreFulfillment> storeFulfillment(String cartId) {
+    public List<StoreFulfillment> storeFulfillment(String cartId, Double lat, Double lng) {
         Cart cart = load(cartId);
         Map<Long, Map<Long, Integer>> stock = stockByStore(cart);
-        return storeRepo.findAll(Sort.by("id")).stream().map(store -> {
+        List<StoreFulfillment> list = storeRepo.findAll(Sort.by("id")).stream().map(store -> {
             Map<Long, Integer> qty = stock.getOrDefault(store.getId(), Map.of());
             List<String> missing = cart.getItems().stream()
                     .filter(i -> qty.getOrDefault(i.getProduct().getId(), 0) < i.getQuantity())
                     .map(i -> i.getProduct().getName())
                     .toList();
-            return new StoreFulfillment(CatalogMapper.toStore(store), missing.isEmpty(), missing);
-        }).toList();
+            // Mức tồn của cả giỏ = mức của món còn ít nhất
+            int minLeft = cart.getItems().stream()
+                    .mapToInt(i -> qty.getOrDefault(i.getProduct().getId(), 0)).min().orElse(0);
+            StockLevel level = !missing.isEmpty() ? StockLevel.OUT_OF_STOCK : StockLevel.of(minLeft);
+            return new StoreFulfillment(CatalogMapper.toStore(store, lat, lng), missing.isEmpty(), missing,
+                    level.name(), level.getLabel());
+        }).collect(Collectors.toList());
+        if (lat != null && lng != null) {
+            list.sort(Comparator.comparing(f -> f.store().distanceKm(), Comparator.nullsLast(Comparator.naturalOrder())));
+        }
+        return list;
     }
 
     // ---------------- Tính tiền ----------------
@@ -138,8 +166,8 @@ public class CartService {
     public record Pricing(int subtotal, int discount, int fee, int total, Voucher appliedVoucher) {}
 
     public Pricing price(Cart cart) {
-        int subtotal = cart.getItems().stream().mapToInt(i -> i.getQuantity() * i.getProduct().getPrice()).sum();
         boolean member = isMember(cart);
+        int subtotal = cart.getItems().stream().mapToInt(i -> i.getQuantity() * i.getProduct().priceFor(member)).sum();
         Voucher v = cart.getVoucher();
         int discount = 0;
         if (v != null && v.isActive() && subtotal >= v.getMinSubtotal() && (!v.isMemberOnly() || member)) {
@@ -164,9 +192,11 @@ public class CartService {
         List<CartLine> lines = cart.getItems().stream().map(i -> {
             Product p = i.getProduct();
             int available = qtyAtStore.getOrDefault(p.getId(), 0);
-            return new CartLine(p.getId(), p.getBrand(), p.getName(), p.getVolumeLabel(), p.getImageUrl(),
-                    p.getTint(), p.getPrice(), i.getQuantity(), p.getPrice() * i.getQuantity(),
-                    available, available >= i.getQuantity());
+            int unit = p.priceFor(member);
+            return new CartLine(p.getId(), p.getSku(), p.getBrand(), p.getName(), p.getVolumeLabel(), p.getImageUrl(),
+                    p.getTint(), unit, p.getPrice(), p.getOriginalPrice(), p.getMemberPrice(),
+                    i.getQuantity(), unit * i.getQuantity(), available, available >= i.getQuantity(),
+                    extras.promotions(p.getId()).stream().map(g -> g.giftName()).toList());
         }).toList();
 
         boolean storeCanFulfill = store != null && lines.stream().allMatch(CartLine::enoughAtStore);
@@ -181,9 +211,12 @@ public class CartService {
                 .map(v -> voucherInfo(v, cart, pricing.subtotal(), member))
                 .toList();
 
+        int memberSaving = member ? 0 : cart.getItems().stream()
+                .mapToInt(i -> i.getQuantity() * (i.getProduct().getPrice() - i.getProduct().priceFor(true))).sum();
+
         return new CartDto(cart.getId(), lines, lines.stream().mapToInt(CartLine::quantity).sum(),
                 cart.getDeliveryMode(), store == null ? null : CatalogMapper.toStore(store), storeCanFulfill,
-                member, vouchers, pricing.subtotal(), pricing.discount(), pricing.fee(), pricing.total(),
+                member, memberSaving, vouchers, pricing.subtotal(), pricing.discount(), pricing.fee(), pricing.total(),
                 blocking == null, blocking);
     }
 

@@ -16,6 +16,7 @@ import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.Locale;
 import java.util.HexFormat;
 import java.util.Optional;
 import java.util.UUID;
@@ -39,32 +40,36 @@ public class AuthService {
     @Value("${app.auth.token-days:30}") private int tokenDays;
 
     @Transactional
-    public OtpSent requestOtp(String phone) {
+    public OtpSent requestOtp(OtpRequest req) {
+        String target = target(req.phone(), req.email());
+        boolean byEmail = target.contains("@");
+        String channel = byEmail ? "EMAIL" : "ZALO".equalsIgnoreCase(req.channel()) ? "ZALO" : "SMS";
         LocalDateTime now = LocalDateTime.now();
-        otpRepo.findFirstByPhoneOrderByCreatedAtDesc(phone).ifPresent(last -> {
+        otpRepo.findFirstByPhoneOrderByCreatedAtDesc(target).ifPresent(last -> {
             long waited = Duration.between(last.getCreatedAt(), now).getSeconds();
             if (waited < resendSeconds) {
                 throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "OTP_TOO_SOON",
                         "Vui lòng chờ " + (resendSeconds - waited) + " giây để gửi lại mã");
             }
         });
-
         String code = String.format("%06d", random.nextInt(1_000_000));
         OtpCode otp = new OtpCode();
-        otp.setPhone(phone);
-        otp.setCodeHash(sha256(phone + ":" + code));
+        otp.setPhone(target); // cột phone lưu "đích nhận mã": SĐT hoặc email
+        otp.setCodeHash(sha256(target + ":" + code));
         otp.setCreatedAt(now);
         otp.setExpiresAt(now.plusSeconds(ttlSeconds));
         otpRepo.save(otp);
 
-        // Giả lập gửi SMS: in ra log. Khi tích hợp thật thay bằng SMS/Zalo ZNS gateway.
-        log.info("[SMS GIẢ LẬP] Gửi OTP {} tới {}", code, phone);
-        return new OtpSent(phone, ttlSeconds, resendSeconds, devMode ? code : null);
+        // Giả lập gửi mã: in ra log. Khi tích hợp thật thay bằng SMS / Zalo ZNS / email gateway.
+        log.info("[{} GIẢ LẬP] Gửi OTP {} tới {}", channel, code, target);
+        return new OtpSent(target, channel, ttlSeconds, resendSeconds, devMode ? code : null);
     }
 
     @Transactional(noRollbackFor = ApiException.class)
     public LoginResult verifyOtp(OtpVerify req) {
-        OtpCode otp = otpRepo.findFirstByPhoneOrderByCreatedAtDesc(req.phone())
+        String target = target(req.phone(), req.email());
+        boolean byEmail = target.contains("@");
+        OtpCode otp = otpRepo.findFirstByPhoneOrderByCreatedAtDesc(target)
                 .orElseThrow(() -> ApiException.badRequest("OTP_NOT_FOUND", "Bạn chưa yêu cầu mã OTP"));
 
         if (otp.isConsumed()) throw ApiException.badRequest("OTP_USED", "Mã đã được dùng, vui lòng gửi lại mã mới");
@@ -73,7 +78,7 @@ public class AuthService {
         if (otp.getAttempts() >= maxAttempts)
             throw ApiException.badRequest("OTP_LOCKED", "Nhập sai quá nhiều lần, vui lòng gửi lại mã mới");
 
-        if (!otp.getCodeHash().equals(sha256(req.phone() + ":" + req.code()))) {
+        if (!otp.getCodeHash().equals(sha256(target + ":" + req.code()))) {
             otp.setAttempts(otp.getAttempts() + 1);
             otpRepo.save(otp); // vẫn lưu số lần sai dù ném lỗi (noRollbackFor)
             int left = maxAttempts - otp.getAttempts();
@@ -81,9 +86,10 @@ public class AuthService {
         }
 
         otp.setConsumed(true);
-        Customer customer = customerRepo.findByPhone(req.phone()).orElseGet(() -> {
+        Customer customer = (byEmail ? customerRepo.findByEmail(target) : customerRepo.findByPhone(target)).orElseGet(() -> {
             Customer c = new Customer();
-            c.setPhone(req.phone());
+            if (byEmail) c.setEmail(target);
+            else c.setPhone(target);
             c.setMember(true);
             c.setCreatedAt(LocalDateTime.now());
             return customerRepo.save(c);
@@ -119,6 +125,12 @@ public class AuthService {
         Customer c = customerRepo.findById(customer.getId()).orElseThrow();
         c.setFullName(fullName);
         return AuthDtos.toDto(c);
+    }
+
+    private static String target(String phone, String email) {
+        if (phone != null && !phone.isBlank()) return phone.trim();
+        if (email != null && !email.isBlank()) return email.trim().toLowerCase(Locale.ROOT);
+        throw ApiException.badRequest("CONTACT_REQUIRED", "Vui lòng nhập số điện thoại hoặc email");
     }
 
     private static String sha256(String s) {

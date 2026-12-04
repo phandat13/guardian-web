@@ -6,7 +6,7 @@ package com.guardian.web.common;
  */
 public enum StockLevel {
     IN_STOCK("Còn hàng"),
-    LOW_STOCK("Còn ít hàng"),
+    LOW_STOCK("Sắp hết hàng"),
     OUT_OF_STOCK("Hết hàng");
 
     public static final int LOW_THRESHOLD = 3;

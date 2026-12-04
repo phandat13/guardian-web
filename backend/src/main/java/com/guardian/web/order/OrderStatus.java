@@ -1,9 +1,9 @@
 package com.guardian.web.order;
 
 public enum OrderStatus {
-    RECEIVED("Đã nhận yêu cầu"),
-    PREPARING("Cửa hàng đang soạn hàng"),
-    READY_FOR_PICKUP("Sẵn sàng nhận tại quầy"),
+    RECEIVED("Đã tiếp nhận đơn"),
+    PREPARING("Đang chuẩn bị hàng"),
+    READY_FOR_PICKUP("Sẵn sàng nhận"),
     SHIPPING("Đang giao hàng"),
     COMPLETED("Hoàn tất"),
     CANCELLED("Đã hủy");

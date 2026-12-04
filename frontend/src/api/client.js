@@ -44,3 +44,32 @@ export const money = (n) => (n ?? 0).toLocaleString('vi-VN') + 'đ'
 export const fmtDate = (iso) => (iso ? new Date(iso).toLocaleDateString('vi-VN') : '')
 export const fmtDateTime = (iso) =>
   iso ? new Date(iso).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' }) : ''
+
+/** Vị trí hiện tại của khách (chỉ hỏi khi khách bấm nút). */
+export const locate = () =>
+  new Promise((resolve, reject) => {
+    if (!navigator.geolocation) return reject(new Error('Trình duyệt không hỗ trợ định vị'))
+    navigator.geolocation.getCurrentPosition(
+      (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude }),
+      () => reject(new Error('Chưa lấy được vị trí. Bạn có thể chọn tỉnh/thành và quận bên dưới.')),
+      { timeout: 8000 }
+    )
+  })
+
+export const mapUrl = (s) =>
+  'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(s.latitude ? `${s.latitude},${s.longitude}` : s.address)
+
+/** Đọc/ghi localStorage an toàn. */
+export const readList = (key) => {
+  try {
+    const v = JSON.parse(localStorage.getItem(key) || '[]')
+    return Array.isArray(v) ? v : []
+  } catch {
+    return []
+  }
+}
+export const pushList = (key, value, max = 12) => {
+  const next = [value, ...readList(key).filter((x) => x !== value)].slice(0, max)
+  localStorage.setItem(key, JSON.stringify(next))
+  return next
+}

@@ -63,6 +63,42 @@ public class Product {
 
     private boolean active = true;
 
+    @Column(name = "original_price")
+    private Integer originalPrice;
+
+    @Column(name = "member_price")
+    private Integer memberPrice;
+
+    @Column(columnDefinition = "TEXT")
+    private String benefits;
+
+    private String origin;
+
+    @Column(name = "made_in")
+    private String madeIn;
+
+    @Column(name = "shelf_life")
+    private String shelfLife;
+
+    private String features;
+
+    @Column(name = "variant_group")
+    private String variantGroup;
+
+    private boolean exclusive;
+    private int popularity;
+
+    /** % giảm so với giá niêm yết (0 nếu không giảm). */
+    public int discountPercent() {
+        if (originalPrice == null || originalPrice <= price) return 0;
+        return (int) Math.round((originalPrice - price) * 100.0 / originalPrice);
+    }
+
+    /** Giá thực trả: thành viên Hội Cam được giá riêng nếu sản phẩm có. */
+    public int priceFor(boolean member) {
+        return member && memberPrice != null && memberPrice < price ? memberPrice : price;
+    }
+
     @ManyToMany
     @JoinTable(name = "product_skin_types",
             joinColumns = @JoinColumn(name = "product_id"),

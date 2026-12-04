@@ -18,4 +18,8 @@ public class Store {
     private String address;
     @Column(name = "open_hours")
     private String openHours;
+    private String city;
+    private String district;
+    private Double latitude;
+    private Double longitude;
 }

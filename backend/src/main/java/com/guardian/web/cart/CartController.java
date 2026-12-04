@@ -33,6 +33,11 @@ public class CartController {
         return cartService.addItem(cartId, req);
     }
 
+    @PostMapping("/{cartId}/items/bulk")
+    public CartDto addItems(@PathVariable String cartId, @Valid @RequestBody AddBulk req) {
+        return cartService.addItems(cartId, req.productIds());
+    }
+
     @PatchMapping("/{cartId}/items/{productId}")
     public CartDto updateQty(@PathVariable String cartId, @PathVariable Long productId,
                              @Valid @RequestBody UpdateQty req) {
@@ -49,6 +54,11 @@ public class CartController {
         return cartService.updateDelivery(cartId, req);
     }
 
+    @DeleteMapping("/{cartId}/store")
+    public CartDto clearStore(@PathVariable String cartId) {
+        return cartService.clearStore(cartId);
+    }
+
     @PutMapping("/{cartId}/voucher")
     public CartDto applyVoucher(@PathVariable String cartId, @Valid @RequestBody ApplyVoucher req) {
         return cartService.applyVoucher(cartId, req.code());
@@ -60,7 +70,9 @@ public class CartController {
     }
 
     @GetMapping("/{cartId}/stores")
-    public List<StoreFulfillment> stores(@PathVariable String cartId) {
-        return cartService.storeFulfillment(cartId);
+    public List<StoreFulfillment> stores(@PathVariable String cartId,
+                                         @RequestParam(required = false) Double lat,
+                                         @RequestParam(required = false) Double lng) {
+        return cartService.storeFulfillment(cartId, lat, lng);
     }
 }

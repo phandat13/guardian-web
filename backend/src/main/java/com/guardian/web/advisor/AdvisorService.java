@@ -1,5 +1,6 @@
 package com.guardian.web.advisor;
 
+import java.util.stream.Collectors;
 import com.guardian.web.advisor.AdvisorDtos.*;
 import com.guardian.web.catalog.*;
 import com.guardian.web.catalog.CatalogDtos.ProductCard;
@@ -29,23 +30,44 @@ public class AdvisorService {
     private final SkinTypeRepository skinTypeRepo;
     private final ConcernRepository concernRepo;
 
+    /** Mặc định khi khách chưa chọn nhóm: các bước chăm sóc da mặt. */
+    private static final Set<ProductCategory> SKINCARE = EnumSet.of(ProductCategory.MAKEUP_REMOVER, ProductCategory.CLEANSER,
+            ProductCategory.TONER, ProductCategory.SERUM, ProductCategory.MOISTURIZER, ProductCategory.SUNSCREEN, ProductCategory.MASK);
+
+    private record Effect(String label, Set<String> concerns, Set<ProductCategory> categories, List<String> ingredients) {}
+
+    private static final Map<String, Effect> EFFECTS = Map.of(
+            "CLEANSE", new Effect("Làm sạch", Set.of(), EnumSet.of(ProductCategory.CLEANSER, ProductCategory.MAKEUP_REMOVER), List.of()),
+            "HYDRATE", new Effect("Cấp ẩm", Set.of("TIGHT_DRY"), Set.of(), List.of("hyaluronic", "glycerin", "ceramide")),
+            "OIL", new Effect("Kiểm soát dầu", Set.of("EXCESS_OIL"), Set.of(), List.of("zinc")),
+            "ACNE", new Effect("Hỗ trợ da mụn", Set.of("ACNE_PRONE"), Set.of(), List.of("salicylic", "bha", "tea tree")),
+            "BRIGHTEN", new Effect("Làm sáng, đều màu", Set.of("UNEVEN_TONE", "POST_ACNE_MARK"), Set.of(), List.of("niacinamide", "vitamin c")),
+            "SUN", new Effect("Chống nắng", Set.of(), EnumSet.of(ProductCategory.SUNSCREEN), List.of()),
+            "AGING", new Effect("Chống lão hóa", Set.of("AGING"), Set.of(), List.of("retinol", "peptide")),
+            "REPAIR", new Effect("Phục hồi", Set.of("IRRITATION"), Set.of(), List.of("panthenol", "ceramide", "centella")));
+
     public RecommendResponse recommend(RecommendRequest req) {
-        ProductCategory category = req.category() == null || req.category().isBlank()
-                ? ProductCategory.CLEANSER : ProductService.parseCategory(req.category());
         boolean unknownSkin = "UNKNOWN".equalsIgnoreCase(req.skinType());
         String skinName = unknownSkin ? "chưa xác định"
                 : skinTypeRepo.findById(req.skinType()).map(SkinType::getName)
                 .orElseThrow(() -> ApiException.badRequest("INVALID_SKIN", "Loại da không hợp lệ"));
-        String concern = req.concern() == null || req.concern().isBlank() ? null : req.concern();
-        String concernName = concern == null ? null
-                : concernRepo.findById(concern).map(Concern::getName)
-                .orElseThrow(() -> ApiException.badRequest("INVALID_CONCERN", "Vấn đề da không hợp lệ"));
 
-        // 1. Lọc cứng: đúng nhóm sản phẩm, trong ngân sách, hợp loại da
+        Map<String, String> concerns = new LinkedHashMap<>();
+        for (String code : orEmpty(req.concerns())) {
+            concerns.put(code, concernRepo.findById(code).map(Concern::getName)
+                    .orElseThrow(() -> ApiException.badRequest("INVALID_CONCERN", "Vấn đề da không hợp lệ")));
+        }
+        Set<ProductCategory> categories = orEmpty(req.categories()).isEmpty() ? SKINCARE
+                : req.categories().stream().map(ProductService::parseCategory).collect(Collectors.toSet());
+        List<Effect> effects = orEmpty(req.effects()).stream().map(EFFECTS::get).filter(Objects::nonNull).toList();
+
+        // 1. Lọc cứng: đúng nhóm sản phẩm, trong ngân sách; sản phẩm đã gắn nhãn loại da thì phải khớp
         List<Product> candidates = productRepo.findByActiveTrue().stream()
-                .filter(p -> p.getCategory() == category)
-                .filter(p -> p.getPrice() <= req.budget())
-                .filter(p -> unknownSkin || p.hasSkinType(req.skinType()))
+                .filter(p -> categories.contains(p.getCategory()))
+                .filter(p -> req.budget() == null || p.getPrice() <= req.budget())
+                .filter(p -> req.minBudget() == null || p.getPrice() >= req.minBudget())
+                .filter(p -> !p.getId().equals(req.excludeId()))
+                .filter(p -> unknownSkin || p.getSkinTypes().isEmpty() || p.hasSkinType(req.skinType()))
                 .toList();
 
         // 2. Lấy tồn kho tại cửa hàng đang chọn
@@ -58,47 +80,65 @@ public class AdvisorService {
             int score = 0;
             List<String> reasons = new ArrayList<>();
             List<String> cautions = new ArrayList<>();
+            String ingredients = p.getKeyIngredients() == null ? "" : p.getKeyIngredients().toLowerCase(Locale.ROOT);
 
-            if (!unknownSkin) {
+            if (unknownSkin) {
+                cautions.add("Bạn chưa xác định loại da – nên hỏi dược sĩ tại cửa hàng");
+            } else if (p.getSkinTypes().isEmpty()) {
+                cautions.add("Chưa có dữ liệu loại da cho sản phẩm này");
+            } else {
                 score += 3;
                 reasons.add("Nhãn sản phẩm ghi phù hợp da " + skinName.toLowerCase());
-            } else {
-                cautions.add("Bạn chưa xác định loại da – nên thử soi da tại Skin Lab hoặc hỏi dược sĩ");
             }
-            if (concern != null) {
-                if (p.hasConcern(concern)) {
+            for (var concern : concerns.entrySet()) {
+                if (p.hasConcern(concern.getKey())) {
                     score += 4;
-                    reasons.add("Có nhãn hỗ trợ “" + concernName + "”");
-                } else {
-                    cautions.add("Chưa có nhãn khớp mối quan tâm “" + concernName + "”");
+                    reasons.add("Có nhãn hỗ trợ “" + concern.getValue() + "”");
                 }
             }
-            reasons.add("Giá " + TextUtils.money(p.getPrice()) + " – trong ngân sách " + TextUtils.money(req.budget()));
-            int perMl = Math.round((float) p.getPrice() / p.getVolumeMl());
-            reasons.add("Khoảng " + TextUtils.money(perMl) + "/ml (" + p.getVolumeLabel() + ")");
-
+            if (!concerns.isEmpty() && concerns.keySet().stream().noneMatch(p::hasConcern)) {
+                cautions.add("Chưa có nhãn khớp mối quan tâm bạn chọn");
+            }
+            for (Effect e : effects) {
+                if (e.categories().contains(p.getCategory())
+                        || e.concerns().stream().anyMatch(p::hasConcern)
+                        || e.ingredients().stream().anyMatch(ingredients::contains)) {
+                    score += 2;
+                    reasons.add("Đúng nhu cầu: " + e.label().toLowerCase());
+                }
+            }
+            if (req.budget() != null) reasons.add("Giá " + TextUtils.money(p.getPrice()) + " – trong ngân sách");
             if (card.stock() != null) {
                 if (card.stock().available()) score += 1;
                 else cautions.add("Tạm hết tại " + card.stock().storeName() + " – có thể đổi điểm nhận hoặc giao tận nơi");
             }
-            if (p.getKeyIngredients() != null && p.getKeyIngredients().toLowerCase().contains("salicylic")) {
-                cautions.add("Có BHA (Salicylic Acid): bắt đầu tần suất thấp, đọc kỹ hướng dẫn trên nhãn");
+            if (ingredients.isBlank()) cautions.add("Chưa có dữ liệu thành phần");
+            if (ingredients.contains("salicylic") || ingredients.contains("retinol")) {
+                cautions.add("Có hoạt chất BHA/Retinol: bắt đầu tần suất thấp, đọc kỹ hướng dẫn trên nhãn");
             }
-            return new Recommendation(card, score, reasons, cautions);
+            if (p.getCategory() == ProductCategory.SUPPLEMENT) {
+                cautions.add("Thực phẩm bổ sung không phải thuốc – hỏi dược sĩ trước khi dùng");
+            }
+            return new Recommendation(card, score, p.getKeyIngredients(), reasons, cautions);
         }).sorted(Comparator.comparingInt(Recommendation::score).reversed()
+                        .thenComparing(r -> r.product().rating(), Comparator.reverseOrder())
                         .thenComparingInt(r -> r.product().price()))
                 .limit(MAX_RESULTS)
                 .toList();
 
         String summary = "Da " + skinName.toLowerCase()
-                + (concernName != null ? " · " + concernName : "")
-                + " · Tối đa " + TextUtils.money(req.budget());
+                + (concerns.isEmpty() ? "" : " · " + String.join(", ", concerns.values()))
+                + (req.budget() == null ? " · Ngân sách linh hoạt" : " · Tối đa " + TextUtils.money(req.budget()));
 
         List<String> notes = new ArrayList<>();
-        notes.add("Gợi ý dựa trên nhãn sản phẩm Guardian đã kiểm duyệt, không thay thế tư vấn y khoa.");
+        notes.add("Gợi ý dựa trên nhãn sản phẩm đã kiểm duyệt, không thay thế tư vấn y khoa.");
         notes.add("Nếu bạn đang bị kích ứng nặng hoặc dị ứng, hãy hỏi dược sĩ tại cửa hàng.");
         if (ranked.isEmpty()) notes.add("Chưa có sản phẩm khớp. Thử tăng ngân sách hoặc bỏ bớt tiêu chí.");
         return new RecommendResponse(summary, ranked, notes);
+    }
+
+    private static <T> List<T> orEmpty(List<T> list) {
+        return list == null ? List.of() : list;
     }
 
     /** Tình huống "Nên chọn A hay B?": so giá, giá/ml, độ khớp loại da & vấn đề da. */

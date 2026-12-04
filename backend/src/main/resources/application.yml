@@ -33,7 +33,8 @@ app:
     max-attempts: 5
   auth:
     token-days: 30
-  shipping-fee: 19000
+  shipping-fee: 0             # web Guardian đang chạy "FREESHIP đơn từ 0đ"; đổi lại nếu hết chương trình
+  demo-mode: true             # true = cho phép nút mô phỏng nhân viên cửa hàng (chuyển trạng thái, báo hết hàng)
   pickup-hold-hour: 20          # mã nhận được giữ đến 20:00 ngày hôm sau
 
 logging:

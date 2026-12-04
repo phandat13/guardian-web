@@ -47,14 +47,14 @@ export default function Routine() {
   }
 
   return (
-    <>
-      <div className="crumb">Chăm sóc cá nhân / Routine</div>
-      <h1 className="title">Routine của tôi</h1>
-      <div className="pair">
-        <div className="box">
+    <div className="wrap">
+      <div className="crumbs">Chăm sóc cá nhân / Routine</div>
+      <h1 className="page-title">Routine của tôi</h1>
+      <div className="two-col">
+        <div className="card">
           <div className="chips">
             {[['MORNING', 'Sáng'], ['EVENING', 'Tối']].map(([p, label]) => (
-              <button key={p} className={'chip ' + (period === p ? 'picked' : '')} onClick={() => setPeriod(p)}>{label}</button>
+              <button key={p} className={'chip ' + (period === p ? 'on' : '')} onClick={() => setPeriod(p)}>{label}</button>
             ))}
           </div>
           {steps.map((s) => {
@@ -77,16 +77,16 @@ export default function Routine() {
             )
           })}
           <br />
-          <button className="primary" onClick={save}>{saved ? 'Đã lưu · Lưu lại' : 'Lưu routine này'}</button>
+          <button className="btn orange" onClick={save}>{saved ? 'Đã lưu · Lưu lại' : 'Lưu routine này'}</button>
           {!customer && <p className="small">Lưu routine cần đăng nhập Hội Cam (OTP).</p>}
         </div>
-        <div className="box">
+        <div className="card">
           <h2>Tùy chỉnh theo bạn</h2>
           <p>Mỗi bước chọn từ trợ lý tư vấn theo loại da và ngân sách, hoặc giữ sản phẩm bạn đang dùng.</p>
-          <button className="secondary" onClick={() => nav('/advice')}>Thay bước làm sạch</button>
+          <button className="btn ghost" onClick={() => nav('/advice')}>Thay bước làm sạch</button>
           <p className="small">Routine chỉ mang tính gợi ý theo nhãn sản phẩm, không thay thế tư vấn y khoa.</p>
         </div>
       </div>
-    </>
+    </div>
   )
 }

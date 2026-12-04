@@ -30,6 +30,15 @@ public final class QueryInterpreter {
 
     static {
         // ---- danh mục
+        add("category", "MAKEUP_REMOVER", "nuoc tay trang", "dau tay trang", "sap tay trang", "tay trang");
+        add("category", "TONER", "toner", "nuoc hoa hong");
+        add("category", "MASK", "mat na");
+        add("category", "LIP", "son moi", "son");
+        add("category", "FACE_MAKEUP", "kem nen", "ma hong", "phan phu");
+        add("category", "EYE_MAKEUP", "mascara", "phan mat");
+        add("category", "SHAMPOO", "dau goi");
+        add("category", "HAIR_TREATMENT", "kem u toc", "dau xa", "duong toc");
+        add("category", "SUPPLEMENT", "thuc pham bo sung", "thuc pham chuc nang", "collagen uong");
         add("category", "CLEANSER", "sua rua mat", "rua mat", "srm", "cleanser", "gel rua mat");
         add("category", "SUNSCREEN", "kem chong nang", "chong nang", "kcn", "sunscreen", "spf");
         add("category", "MOISTURIZER", "kem duong am", "kem duong", "duong am", "moisturizer", "kem am");
@@ -39,9 +48,12 @@ public final class QueryInterpreter {
         add("concern", "IRRITATION", "de kich ung", "kich ung", "do rat", "man do", "phuc hoi", "lam diu");
         add("concern", "TIGHT_DRY", "kho cang", "thieu am", "cap am", "bong troc", "mat nuoc");
         add("concern", "EXCESS_OIL", "dau thua", "kiem dau", "kiem soat dau", "bong dau", "nhon");
-        add("concern", "POST_ACNE_MARK", "tham mun", "mo tham", "tham", "sang da", "lam sang", "deu mau", "duong trang");
+        add("concern", "POST_ACNE_MARK", "tham mun", "mo tham", "tham sau mun", "tham");
+        add("concern", "UNEVEN_TONE", "khong deu mau", "deu mau", "sang da", "lam sang", "duong trang", "xin mau");
+        add("concern", "LARGE_PORES", "lo chan long to", "lo chan long");
+        add("concern", "AGING", "chong lao hoa", "lao hoa", "nep nhan");
         add("concern", "ACNE_PRONE", "tri mun", "giam mun", "ngua mun", "mun an", "mun dau den", "mun", "acne");
-        add("concern", "ROUGH_TEXTURE", "lo chan long", "be mat san", "san sui", "da san", "tay da chet", "tay te bao chet");
+        add("concern", "ROUGH_TEXTURE", "be mat san", "san sui", "da san", "tay da chet", "tay te bao chet");
         // ---- loại da
         add("skin", "SENSITIVE", "da nhay cam", "nhay cam");
         add("skin", "COMBINATION", "da hon hop", "hon hop");

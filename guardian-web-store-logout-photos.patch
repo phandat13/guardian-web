@@ -1,0 +1,941 @@
+diff --git a/README.md b/README.md
+index 5fbbcb4..ccc1748 100644
+--- a/README.md
++++ b/README.md
+@@ -82,6 +82,7 @@ guardian-web/
+ | POST | `/api/carts` · GET `/api/carts/{id}` | tạo / xem giỏ |
+ | POST/PATCH/DELETE | `/api/carts/{id}/items[/{productId}]` | thêm / sửa SL / xóa |
+ | PUT | `/api/carts/{id}/delivery` | `{mode: PICKUP|DELIVERY, storeId}` |
++| DELETE | `/api/carts/{id}/store` | bỏ chọn cửa hàng nhận |
+ | POST | `/api/carts/{id}/items/bulk` | thêm nhiều sản phẩm (“mua cùng nhau”) |
+ | PUT/DELETE | `/api/carts/{id}/voucher` | áp / bỏ mã `HOICAM33`, `KHOEDEP40/70/100` |
+ | GET | `/api/carts/{id}/stores?lat=&lng=` | cửa hàng nào đủ hàng cho cả giỏ |
+@@ -105,6 +106,7 @@ guardian-web/
+ - Ưu đãi quà tặng mẫu trong V4 chạy từ 25/11/2026 đến 27/12/2026; sau ngày này hãy sửa ngày trong bảng `promotions`.
+ - Không seed sẵn đánh giá; sao chỉ xuất hiện khi có người đăng nhập và viết đánh giá.
+ - Nút “Xem giao diện app” ở dải trên cùng mở web trong khung điện thoại 393px (iframe, dùng chung giỏ hàng và đăng nhập); trên màn hình hẹp có thanh điều hướng dưới đáy.
+-- Ảnh sản phẩm chưa có file thật được vẽ minh họa bằng SVG.
++- **Ảnh sản phẩm:** thả ảnh vào `frontend/src/assets/products/<SKU>.jpg` (ảnh phụ `<SKU>-2.jpg`, `<SKU>-3.jpg`) là tự hiện ở thẻ sản phẩm, trang chi tiết, giỏ hàng; chưa có ảnh thì dùng hình minh họa SVG. Chỉ dùng ảnh nhóm tự chụp hoặc có quyền sử dụng.
++- **Ảnh banner:** mặc định là ảnh stock miễn phí trên Unsplash (Unsplash License, tác giả ghi trong `frontend/src/data/photos.js`), tải trực tiếp từ images.unsplash.com; không có mạng thì banner dùng nền màu. Muốn thay ảnh riêng: thả file vào `frontend/src/assets/banners/<key>.jpg` (xem README trong thư mục đó).
+ - `V5__mock_data_for_testing.sql` thêm 230 sản phẩm của **thương hiệu hư cấu** (id 200+) và 21 cửa hàng mẫu ở 12 tỉnh/thành (TTTM, mặt phố, kiosk sân bay, cửa hàng 24/7). Dữ liệu được sắp để mọi lựa chọn của AI Beauty Advisor (nhóm sản phẩm × 6 mức ngân sách × loại da, vấn đề da, hiệu quả) đều có ≥ 3 gợi ý. Bản chạy thật: xoá file này trước lần chạy Flyway đầu tiên. File sinh bằng `python backend/scripts/gen_v5_mock_data.py <đường dẫn V5>`; muốn đổi dữ liệu thì sửa script rồi sinh lại (chỉ trước khi DB đã chạy V5).
+ - Muốn reset dữ liệu: `docker compose down -v` rồi chạy lại (Flyway nạp lại V1–V6).
+diff --git a/backend/src/main/java/com/guardian/web/cart/CartController.java b/backend/src/main/java/com/guardian/web/cart/CartController.java
+index 25a4bf7..dd330e7 100644
+--- a/backend/src/main/java/com/guardian/web/cart/CartController.java
++++ b/backend/src/main/java/com/guardian/web/cart/CartController.java
+@@ -54,6 +54,11 @@ public class CartController {
+         return cartService.updateDelivery(cartId, req);
+     }
+ 
++    @DeleteMapping("/{cartId}/store")
++    public CartDto clearStore(@PathVariable String cartId) {
++        return cartService.clearStore(cartId);
++    }
++
+     @PutMapping("/{cartId}/voucher")
+     public CartDto applyVoucher(@PathVariable String cartId, @Valid @RequestBody ApplyVoucher req) {
+         return cartService.applyVoucher(cartId, req.code());
+diff --git a/backend/src/main/java/com/guardian/web/cart/CartDtos.java b/backend/src/main/java/com/guardian/web/cart/CartDtos.java
+index 37a0d9d..0635643 100644
+--- a/backend/src/main/java/com/guardian/web/cart/CartDtos.java
++++ b/backend/src/main/java/com/guardian/web/cart/CartDtos.java
+@@ -23,7 +23,7 @@ public final class CartDtos {
+     public record AddBulk(@NotEmpty @Size(max = 10) List<@NotNull Long> productIds) {}
+ 
+     /** unitPrice = giá thực tính (đã áp giá Hội Cam nếu là thành viên). listPrice = giá bán thường. */
+-    public record CartLine(Long productId, String brand, String name, String volumeLabel, String imageUrl,
++    public record CartLine(Long productId, String sku, String brand, String name, String volumeLabel, String imageUrl,
+                            String tint, int unitPrice, int listPrice, Integer originalPrice, Integer memberPrice,
+                            int quantity, int lineTotal, int availableAtStore, boolean enoughAtStore,
+                            List<String> gifts) {}
+diff --git a/backend/src/main/java/com/guardian/web/cart/CartService.java b/backend/src/main/java/com/guardian/web/cart/CartService.java
+index 8e7b016..b92f3b2 100644
+--- a/backend/src/main/java/com/guardian/web/cart/CartService.java
++++ b/backend/src/main/java/com/guardian/web/cart/CartService.java
+@@ -40,7 +40,8 @@ public class CartService {
+         Cart cart = new Cart();
+         cart.setId(UUID.randomUUID().toString());
+         cart.setDeliveryMode(DeliveryMode.PICKUP);
+-        cart.setStore(storeRepo.findAll(Sort.by("id")).stream().findFirst().orElse(null));
++        // Chưa chọn cửa hàng cho tới khi khách tự chọn
++        cart.setStore(null);
+         if (customer != null) cart.setCustomer(customerRepo.getReferenceById(customer.getId()));
+         touch(cart);
+         return toDto(cartRepo.save(cart));
+@@ -102,6 +103,14 @@ public class CartService {
+         return toDto(cart);
+     }
+ 
++    /** Bỏ chọn cửa hàng nhận (khách muốn chọn lại hoặc chưa quyết định). */
++    public CartDto clearStore(String cartId) {
++        Cart cart = load(cartId);
++        cart.setStore(null);
++        touch(cart);
++        return toDto(cart);
++    }
++
+     public CartDto applyVoucher(String cartId, String code) {
+         Cart cart = load(cartId);
+         Voucher v = voucherRepo.findById(code.trim().toUpperCase(Locale.ROOT))
+@@ -184,7 +193,7 @@ public class CartService {
+             Product p = i.getProduct();
+             int available = qtyAtStore.getOrDefault(p.getId(), 0);
+             int unit = p.priceFor(member);
+-            return new CartLine(p.getId(), p.getBrand(), p.getName(), p.getVolumeLabel(), p.getImageUrl(),
++            return new CartLine(p.getId(), p.getSku(), p.getBrand(), p.getName(), p.getVolumeLabel(), p.getImageUrl(),
+                     p.getTint(), unit, p.getPrice(), p.getOriginalPrice(), p.getMemberPrice(),
+                     i.getQuantity(), unit * i.getQuantity(), available, available >= i.getQuantity(),
+                     extras.promotions(p.getId()).stream().map(g -> g.giftName()).toList());
+diff --git a/frontend/src/App.jsx b/frontend/src/App.jsx
+index bfc79d4..093c798 100644
+--- a/frontend/src/App.jsx
++++ b/frontend/src/App.jsx
+@@ -1,7 +1,7 @@
+ import { Navigate, Route, Routes } from 'react-router-dom'
+ import Layout from './components/Layout'
+ import Account from './pages/Account'
+-import { Awards, BuyOneGetOne, Combo, Member, NewArrivals, Travel } from './pages/Collections'
++import { Awards, BuyOneGetOne, Combo, Exclusive, Member, NewArrivals, Travel } from './pages/Collections'
+ import { GuideArticle, GuideList } from './pages/Guide'
+ import Orders from './pages/Orders'
+ import Vouchers from './pages/Vouchers'
+@@ -26,7 +26,7 @@ export default function App() {
+         <Route path="/" element={<Home />} />
+         <Route path="/c/:slug" element={<Listing />} />
+         <Route path="/search" element={<Listing />} />
+-        <Route path="/doc-quyen" element={<Listing preset={{ exclusive: true }} />} />
++        <Route path="/doc-quyen" element={<Exclusive />} />
+         <Route path="/qua-tang" element={<Listing preset={{ gift: true }} />} />
+         <Route path="/thuong-hieu" element={<Brands />} />
+         <Route path="/filters" element={<Navigate to="/search" replace />} />
+diff --git a/frontend/src/assets/banners/README.md b/frontend/src/assets/banners/README.md
+new file mode 100644
+index 0000000..df52b9f
+--- /dev/null
++++ b/frontend/src/assets/banners/README.md
+@@ -0,0 +1,10 @@
++# Ảnh banner
++
++Mặc định banner dùng ảnh stock miễn phí trên Unsplash (xem `src/data/photos.js`, có ghi tên tác giả).
++Muốn thay bằng ảnh của nhóm, thả file vào đây với đúng tên key:
++
++    hero1  hero2  hero3          3 slide lớn ở trang chủ
++    voucher  pickup              2 banner nhỏ bên phải slide (voucher dùng cả cho trang Cổng voucher)
++    awards  combo  newArrivals  travel  gift  exclusive  member   banner các trang bộ sưu tập
++
++Ví dụ: `hero1.jpg`. Nên dùng ảnh ngang, tối thiểu 1400 px chiều rộng.
+diff --git a/frontend/src/assets/products/README.md b/frontend/src/assets/products/README.md
+new file mode 100644
+index 0000000..e017cfc
+--- /dev/null
++++ b/frontend/src/assets/products/README.md
+@@ -0,0 +1,13 @@
++# Ảnh sản phẩm thật
++
++Thả ảnh vào thư mục này, đặt tên theo **SKU** của sản phẩm (xem SKU ở trang sản phẩm hoặc cột `products.sku`):
++
++    3033628.jpg      ảnh chính
++    3033628-2.jpg    ảnh phụ thứ 2 (thumbnail ở trang sản phẩm)
++    3033628-3.jpg    ảnh phụ thứ 3
++
++Nhận .jpg, .jpeg, .png, .webp. Chạy lại `npm run dev` hoặc `npm run build` là ảnh tự hiện,
++không cần sửa code hay database. Sản phẩm chưa có ảnh vẫn dùng hình minh hoạ.
++
++Chỉ dùng ảnh nhóm tự chụp hoặc ảnh có quyền sử dụng (ví dụ ảnh hãng cấp cho đối tác, ảnh stock có giấy phép).
++Ảnh nên vuông, nền sáng, khoảng 800 × 800 px.
+diff --git a/frontend/src/components/Cover.jsx b/frontend/src/components/Cover.jsx
+new file mode 100644
+index 0000000..6c1d551
+--- /dev/null
++++ b/frontend/src/components/Cover.jsx
+@@ -0,0 +1,13 @@
++import { photo } from '../data/photos'
++import Icon from './Icon'
++
++/** Ảnh bìa bài viết: ảnh thật nếu có, nền màu + biểu tượng nếu ảnh lỗi. */
++export default function Cover({ a, big = false }) {
++  const url = photo(a.photo, big ? 1200 : 600)
++  return (
++    <div className={'art-cover ' + a.cover + (big ? ' big' : '')}>
++      <Icon name="book" size={big ? 48 : 34} />
++      {url && <img src={url} alt="" loading="lazy" onError={(e) => { e.currentTarget.remove() }} />}
++    </div>
++  )
++}
+diff --git a/frontend/src/components/Header.jsx b/frontend/src/components/Header.jsx
+index 0fc3ef6..b561dde 100644
+--- a/frontend/src/components/Header.jsx
++++ b/frontend/src/components/Header.jsx
+@@ -1,4 +1,4 @@
+-import { useEffect, useState } from 'react'
++import { useEffect, useRef, useState } from 'react'
+ import { Link, useLocation, useNavigate } from 'react-router-dom'
+ import { useApp } from '../context/AppContext'
+ import { inPreview, PhoneFrame, useAppView } from './AppPreview'
+@@ -7,8 +7,41 @@ import Logo from './Logo'
+ import MegaMenu from './MegaMenu'
+ import SearchBox from './SearchBox'
+ 
++/** Nút "Chào, ..." có menu: tài khoản, đơn hàng, voucher, đăng xuất. */
++function UserMenu({ name, onLogout }) {
++  const [open, setOpen] = useState(false)
++  const ref = useRef(null)
++  const location = useLocation()
++  useEffect(() => { setOpen(false) }, [location])
++  useEffect(() => {
++    if (!open) return
++    const close = (e) => { if (!ref.current?.contains(e.target)) setOpen(false) }
++    const esc = (e) => e.key === 'Escape' && setOpen(false)
++    document.addEventListener('mousedown', close)
++    document.addEventListener('keydown', esc)
++    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc) }
++  }, [open])
++  return (
++    <div className="user-menu" ref={ref}>
++      <button className="head-pill" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
++        <Icon name="user" /> <span>Chào, {name}</span> <Icon name="down" size={14} />
++      </button>
++      {open && (
++        <div className="user-drop" role="menu">
++          <p><small>Thành viên Hội Cam</small><b>{name}</b></p>
++          <Link role="menuitem" to="/account"><Icon name="user" size={16} /> Thông tin tài khoản</Link>
++          <Link role="menuitem" to="/account/orders"><Icon name="box" size={16} /> Đơn hàng của tôi</Link>
++          <Link role="menuitem" to="/voucher"><Icon name="ticket" size={16} /> Voucher của tôi</Link>
++          <Link role="menuitem" to="/routine"><Icon name="list" size={16} /> Routine của tôi</Link>
++          <button role="menuitem" className="logout" onClick={() => { setOpen(false); onLogout() }}><Icon name="logout" size={16} /> Đăng xuất</button>
++        </div>
++      )}
++    </div>
++  )
++}
++
+ export default function Header() {
+-  const { meta, cart, customer, requireLogin, store, setStorePicker } = useApp()
++  const { meta, cart, customer, requireLogin, store, setStorePicker, clearStore, logout } = useApp()
+   const nav = useNavigate()
+   const location = useLocation()
+   const [menu, setMenu] = useState(null) // 'all' | 'face'
+@@ -34,16 +67,21 @@ export default function Header() {
+           <div className="logo-block"><Logo /></div>
+           <div className="top-main">
+             <nav className="toplinks" aria-label="Liên kết nhanh">
+-              <button onClick={() => setStorePicker({})}><Icon name="pin" size={14} /> {store ? 'Cửa hàng: ' + store.name : 'Chọn cửa hàng'}</button>
++              <span className="store-link">
++                <button onClick={() => setStorePicker({})}><Icon name="pin" size={14} /> {store ? 'Cửa hàng: ' + store.name : 'Chọn cửa hàng'}</button>
++                {store && <button className="unpick" aria-label="Bỏ chọn cửa hàng" title="Bỏ chọn cửa hàng" onClick={() => clearStore()}><Icon name="x" size={12} /></button>}
++              </span>
+               <Link to="/account/orders"><Icon name="box" size={14} /> Tra cứu đơn hàng</Link>
+               <Link to="/stores"><Icon name="store" size={14} /> Hệ thống cửa hàng</Link>
+               <Link to="/cam-nang"><Icon name="book" size={14} /> Cẩm nang mua sắm</Link>
+             </nav>
+             <div className="toprow">
+               <SearchBox />
+-              <button className="head-pill" onClick={() => (customer ? nav('/account') : requireLogin())}>
+-                <Icon name="user" /> <span>{customer ? 'Chào, ' + name : 'Đăng nhập / Đăng ký Hội Cam'}</span>
+-              </button>
++              {customer ? <UserMenu name={name} onLogout={logout} /> : (
++                <button className="head-pill" onClick={() => requireLogin()}>
++                  <Icon name="user" /> <span>Đăng nhập / Đăng ký Hội Cam</span>
++                </button>
++              )}
+               <Link to="/cart" className="head-pill cart-pill">
+                 <Icon name="bag" size={22} />
+                 <span><small>GIỎ HÀNG</small>{cart?.itemCount || 0} Sản phẩm</span>
+diff --git a/frontend/src/components/ProductArt.jsx b/frontend/src/components/ProductArt.jsx
+index 7d97b87..953c9da 100644
+--- a/frontend/src/components/ProductArt.jsx
++++ b/frontend/src/components/ProductArt.jsx
+@@ -1,7 +1,18 @@
++import { useState } from 'react'
++
+ /**
+- * Ảnh sản phẩm. Có imageUrl thì dùng ảnh trong repo, còn lại vẽ minh hoạ theo dạng bao bì
+- * (không dùng ảnh sản phẩm thật của hãng).
++ * Ảnh sản phẩm, theo thứ tự ưu tiên:
++ *  1. ảnh nhóm tự thêm vào src/assets/products/<SKU>.jpg|png|webp (ảnh phụ: <SKU>-2, <SKU>-3)
++ *  2. imageUrl lưu trong database (cột products.image_url)
++ *  3. hình minh hoạ vẽ theo dạng bao bì (luôn có, dùng khi chưa có ảnh hoặc ảnh lỗi)
+  */
++const FILES = import.meta.glob('../assets/products/*.{jpg,jpeg,png,webp}', { eager: true, query: '?url', import: 'default' })
++const BY_NAME = Object.fromEntries(Object.entries(FILES).map(([path, url]) => [path.split('/').pop().replace(/\.\w+$/, '').toLowerCase(), url]))
++
++export function photoOf(p, view = 0) {
++  const suffix = view ? '-' + (view + 1) : ''
++  return BY_NAME[(p.sku || '') + suffix] || BY_NAME[String(p.id ?? p.productId) + suffix] || (view === 0 ? p.imageUrl : null)
++}
+ const SHAPE = {
+   CLEANSER: 'tube', MAKEUP_REMOVER: 'bottle', TONER: 'bottle', SERUM: 'dropper', MOISTURIZER: 'jar', SUNSCREEN: 'tube', MASK: 'jar',
+   FACE_MAKEUP: 'jar', LIP: 'stick', EYE_MAKEUP: 'stick', BODY: 'pump', SUPPLEMENT: 'canister', ORAL_CARE: 'tube',
+@@ -15,7 +26,9 @@ function accent(brand = '') {
+ }
+ 
+ export default function ProductArt({ p, view = 0 }) {
+-  if (p.imageUrl && view === 0) return <img className="art-img" src={p.imageUrl} alt={p.name} loading="lazy" />
++  const url = photoOf(p, view)
++  const [broken, setBroken] = useState(null)
++  if (url && broken !== url) return <img className="art-img" src={url} alt={p.name} loading="lazy" onError={() => setBroken(url)} />
+   const shape = SHAPE[p.category] || 'bottle'
+   const c = accent(p.brand)
+   const brand = (p.brand || '').slice(0, 14)
+diff --git a/frontend/src/components/ProductCard.jsx b/frontend/src/components/ProductCard.jsx
+index b7592f0..f76845d 100644
+--- a/frontend/src/components/ProductCard.jsx
++++ b/frontend/src/components/ProductCard.jsx
+@@ -6,13 +6,14 @@ import { Price, Stars } from './Price'
+ import ProductArt from './ProductArt'
+ import StockBadge from './StockBadge'
+ 
+-export default function ProductCard({ p }) {
++export default function ProductCard({ p, badge }) {
+   const { quickAdd, store } = useApp()
+   return (
+     <article className="pcard">
+       <Link to={'/products/' + p.id} className="pcard-link">
+         <div className="pcard-art">
+           <ProductArt p={p} />
++          {badge && <span className="rank-badge">{badge}</span>}
+           <div className="flags">
+             {p.exclusive && <span className="flag excl">Độc quyền</span>}
+             {p.hasGift && <span className="flag gift"><Icon name="gift" size={12} /> Mua là có quà</span>}
+@@ -32,6 +33,6 @@ export default function ProductCard({ p }) {
+   )
+ }
+ 
+-export function ProductGrid({ items, cols = 5 }) {
+-  return <div className={'pgrid cols-' + cols}>{items.map((p) => <ProductCard key={p.id} p={p} />)}</div>
++export function ProductGrid({ items, cols = 5, badge }) {
++  return <div className={'pgrid cols-' + cols}>{items.map((p, i) => <ProductCard key={p.id} p={p} badge={badge?.(p, i)} />)}</div>
+ }
+diff --git a/frontend/src/components/StoreList.jsx b/frontend/src/components/StoreList.jsx
+index a86bf0e..f9e2c33 100644
+--- a/frontend/src/components/StoreList.jsx
++++ b/frontend/src/components/StoreList.jsx
+@@ -16,7 +16,7 @@ function haversine(a, s) {
+ 
+ /** Danh sách cửa hàng: lọc tỉnh/quận, tìm theo tên, định vị; có sản phẩm thì hiện tình trạng hàng. */
+ export default function StoreList({ product, onPicked }) {
+-  const { meta, storeId, setStoreId, toast } = useApp()
++  const { meta, storeId, setStoreId, clearStore, toast } = useApp()
+   const [city, setCity] = useState('')
+   const [district, setDistrict] = useState('')
+   const [q, setQ] = useState('')
+@@ -43,6 +43,10 @@ export default function StoreList({ product, onPicked }) {
+     try { setPos(await locate()); setCity(''); setDistrict('') } catch (e) { toast(e.message) }
+   }
+ 
++  async function unpick(s) {
++    try { await clearStore(); toast('Đã bỏ chọn cửa hàng ' + s.name) } catch (e) { toast(e.message) }
++  }
++
+   async function pick(s) {
+     try {
+       await setStoreId(s.id)
+@@ -80,9 +84,16 @@ export default function StoreList({ product, onPicked }) {
+               </div>
+               <div className="store-act">
+                 <StockBadge stock={s.stock} />
+-                <button type="button" className={'btn ' + (s.id === storeId ? 'green' : 'orange')} disabled={out} onClick={() => pick(s)}>
+-                  {out ? 'Không có sẵn' : s.id === storeId ? 'Đang chọn' : 'Chọn cửa hàng này'}
+-                </button>
++                {s.id === storeId ? (
++                  <>
++                    <span className="picked"><Icon name="check" size={14} /> Đang chọn</span>
++                    <button type="button" className="btn ghost small" onClick={() => unpick(s)}>Bỏ chọn</button>
++                  </>
++                ) : (
++                  <button type="button" className="btn orange" disabled={out} onClick={() => pick(s)}>
++                    {out ? 'Không có sẵn' : 'Chọn cửa hàng này'}
++                  </button>
++                )}
+               </div>
+             </li>
+           )
+diff --git a/frontend/src/context/AppContext.jsx b/frontend/src/context/AppContext.jsx
+index e58a2aa..0080f11 100644
+--- a/frontend/src/context/AppContext.jsx
++++ b/frontend/src/context/AppContext.jsx
+@@ -121,11 +121,19 @@ export function AppProvider({ children }) {
+ 
+   /** Đổi cửa hàng đang chọn: lưu lại + cập nhật vào giỏ. */
+   async function setStoreId(id) {
++    if (!id) return clearStore()
+     setStoreIdState(id)
+     localStorage.setItem(STORE_KEY, String(id))
+     if (cart) await setDelivery(cart.deliveryMode, id)
+   }
+ 
++  /** Bỏ chọn cửa hàng nhận: không lọc tồn kho theo cửa hàng nữa, giỏ quay về "chưa chọn". */
++  async function clearStore() {
++    setStoreIdState(null)
++    localStorage.removeItem(STORE_KEY)
++    if (cart) await cartCall('/store', { method: 'DELETE' })
++  }
++
+   /** Mở hộp đăng nhập OTP; callback chạy sau khi đăng nhập thành công. */
+   function requireLogin(callback) {
+     if (customer) return callback?.(customer)
+@@ -152,7 +160,21 @@ export function AppProvider({ children }) {
+     }
+     setToken(null)
+     setCustomer(null)
+-    await refreshCart()
++    // Giỏ cũ gắn với tài khoản (giá Hội Cam) -> chuyển các món sang giỏ khách mới, tính lại giá thường
++    const items = cart?.items || []
++    localStorage.removeItem(CART_KEY)
++    try {
++      await loadCart()
++      const id = localStorage.getItem(CART_KEY)
++      let last = null
++      for (const it of items) {
++        last = await api(`/api/carts/${id}/items`, { method: 'POST', body: { productId: it.productId, quantity: it.quantity } })
++      }
++      if (last) setCart(last)
++    } catch {
++      /* bỏ qua: giỏ mới vẫn dùng được */
++    }
++    toast('Đã đăng xuất')
+   }
+ 
+   const store = meta?.stores.find((s) => s.id === storeId)
+@@ -162,7 +184,7 @@ export function AppProvider({ children }) {
+     loginOpen, setLoginOpen,
+     toast, refreshCart, addToCart, addMany, quickAdd, resetCart, recordView, recordSearch,
+     storePicker, setStorePicker, advisor, openAdvisor, closeAdvisor, compare, setCompare, wishlist, toggleWish, updateQty, setDelivery, applyVoucher, removeVoucher,
+-    setStoreId, requireLogin, onLoggedIn, logout, setCustomer,
++    setStoreId, clearStore, requireLogin, onLoggedIn, logout, setCustomer,
+   }
+   return <AppContext.Provider value={value}>{children}</AppContext.Provider>
+ }
+diff --git a/frontend/src/data/articles.js b/frontend/src/data/articles.js
+index 10012cb..ad45119 100644
+--- a/frontend/src/data/articles.js
++++ b/frontend/src/data/articles.js
+@@ -2,7 +2,7 @@
+ // related: tham số gọi /api/products để lấy sản phẩm gợi ý; more: link "Xem thêm sản phẩm".
+ export const ARTICLES = [
+   {
+-    slug: 'cham-da-dau-mun-cho-nguoi-moi',
++    slug: 'cham-da-dau-mun-cho-nguoi-moi', photo: 'hero3',
+     title: '5 bước chăm da dầu mụn cho người mới',
+     summary: 'Làm sạch dịu nhẹ, đặc trị đúng lúc, cấp ẩm đủ và chống nắng mỗi ngày.',
+     topic: 'Chăm sóc da', minutes: 4, cover: 'c0',
+@@ -22,7 +22,7 @@ export const ARTICLES = [
+     more: '/c/cham-soc-da-mat?skin=OILY&concern=ACNE_PRONE',
+   },
+   {
+-    slug: 'chon-kem-chong-nang-theo-loai-da',
++    slug: 'chon-kem-chong-nang-theo-loai-da', photo: 'voucher',
+     title: 'Chọn kem chống nắng theo loại da',
+     summary: 'Kết cấu gel cho da dầu, dạng kem cho da khô, màng lọc vật lý cho da nhạy cảm.',
+     topic: 'Chống nắng', minutes: 3, cover: 'c1',
+@@ -36,7 +36,7 @@ export const ARTICLES = [
+     more: '/c/cham-soc-da-mat?category=SUNSCREEN',
+   },
+   {
+-    slug: 'tay-trang-co-can-thiet-moi-toi',
++    slug: 'tay-trang-co-can-thiet-moi-toi', photo: 'gift',
+     title: 'Tẩy trang có cần thiết mỗi tối?',
+     summary: 'Bước đầu tiên để loại bỏ kem chống nắng, bụi bẩn và lớp trang điểm.',
+     topic: 'Làm sạch', minutes: 3, cover: 'c2',
+@@ -50,7 +50,7 @@ export const ARTICLES = [
+     more: '/c/cham-soc-da-mat?category=MAKEUP_REMOVER',
+   },
+   {
+-    slug: 'niacinamide-va-vitamin-c',
++    slug: 'niacinamide-va-vitamin-c', photo: 'hero2',
+     title: 'Niacinamide và Vitamin C: dùng sao cho đúng',
+     summary: 'Hai hoạt chất phổ biến giúp da đều màu, mờ thâm khi dùng đều đặn.',
+     topic: 'Thành phần', minutes: 4, cover: 'c3',
+@@ -64,7 +64,7 @@ export const ARTICLES = [
+     more: '/c/cham-soc-da-mat?concern=POST_ACNE_MARK&category=SERUM',
+   },
+   {
+-    slug: 'phuc-hoi-da-kho-nhay-cam',
++    slug: 'phuc-hoi-da-kho-nhay-cam', photo: 'pickup',
+     title: 'Phục hồi da khô, nhạy cảm mùa hanh khô',
+     summary: 'Giảm bước, giảm hoạt chất mạnh, tăng ceramide và cấp ẩm.',
+     topic: 'Phục hồi', minutes: 3, cover: 'c4',
+@@ -78,7 +78,7 @@ export const ARTICLES = [
+     more: '/c/cham-soc-da-mat?concern=IRRITATION',
+   },
+   {
+-    slug: 'mang-gi-khi-di-du-lich',
++    slug: 'mang-gi-khi-di-du-lich', photo: 'travel',
+     title: 'Mang gì khi đi du lịch: bộ chăm sóc gọn nhẹ',
+     summary: 'Danh sách cỡ mini cho chuyến đi 3–5 ngày, đủ quy định hành lý xách tay.',
+     topic: 'Mẹo mua sắm', minutes: 2, cover: 'c5',
+diff --git a/frontend/src/data/photos.js b/frontend/src/data/photos.js
+new file mode 100644
+index 0000000..dc501f8
+--- /dev/null
++++ b/frontend/src/data/photos.js
+@@ -0,0 +1,36 @@
++// Ảnh banner: ảnh stock miễn phí trên Unsplash (Unsplash License), tải trực tiếp từ images.unsplash.com.
++// Muốn dùng ảnh của nhóm: thả file vào src/assets/banners/<key>.jpg|png|webp (ví dụ hero1.jpg) -> tự thay.
++// Banner luôn có lớp nền màu bên dưới, nên ảnh không tải được thì vẫn hiển thị bình thường.
++
++const STOCK = {
++  hero1: { id: 'photo-1761864293811-d6e937225df4', by: 'Mailchimp' },
++  hero2: { id: 'photo-1608571423902-eed4a5ad8108', by: 'Kadarius Seegars' },
++  hero3: { id: 'photo-1552046122-03184de85e08', by: 'Toa Heftiba' },
++  voucher: { id: 'photo-1741896136777-deb999cab264', by: 'Maria Lupan' },
++  pickup: { id: 'photo-1619451427882-6aaaded0cc61', by: 'Nataliya Melnychuk' },
++  awards: { id: 'photo-1785581778868-79100f7fe56c', by: 'Henry Davidson' },
++  combo: { id: 'photo-1787569499510-ef18cc7ba7a5', by: 'Ela De Pure' },
++  newArrivals: { id: 'photo-1764694187667-f28a05a52c0e', by: 'Pavlo' },
++  travel: { id: 'photo-1585945037805-5fd82c2e60b1', by: 'Kelsey Curtis' },
++  gift: { id: 'photo-1608068811588-3a67006b7489', by: 'Jocelyn Morales' },
++  exclusive: { id: 'photo-1764694187688-454d172e5ca0', by: 'Pavlo' },
++  member: { id: 'photo-1552046122-03184de85e08', by: 'Toa Heftiba' },
++}
++
++const LOCAL = import.meta.glob('../assets/banners/*.{jpg,jpeg,png,webp}', { eager: true, query: '?url', import: 'default' })
++const localByKey = Object.fromEntries(Object.entries(LOCAL).map(([path, url]) => [path.split('/').pop().replace(/\.\w+$/, ''), url]))
++
++/** URL ảnh cho banner `key`: ảnh của nhóm (nếu có) trước, rồi tới ảnh Unsplash. */
++export function photo(key, width = 1400) {
++  if (localByKey[key]) return localByKey[key]
++  const s = STOCK[key]
++  return s ? `https://images.unsplash.com/${s.id}?auto=format&fit=crop&w=${width}&q=70` : null
++}
++
++/** Nền ảnh + lớp phủ màu để chữ trắng luôn đọc được. */
++export function photoBg(key, overlay = 'rgba(232,112,12,.9), rgba(232,112,12,.35)', width) {
++  const url = photo(key, width)
++  return url ? { backgroundImage: `linear-gradient(100deg, ${overlay}), url("${url}")`, backgroundSize: 'cover', backgroundPosition: 'center' } : undefined
++}
++
++export const CREDITS = [...new Map(Object.values(STOCK).map((s) => [s.by, s])).values()].map((s) => s.by)
+diff --git a/frontend/src/pages/Cart.jsx b/frontend/src/pages/Cart.jsx
+index 2e82740..801ed79 100644
+--- a/frontend/src/pages/Cart.jsx
++++ b/frontend/src/pages/Cart.jsx
+@@ -7,7 +7,7 @@ import ProductArt from '../components/ProductArt'
+ import { useApp } from '../context/AppContext'
+ 
+ export default function Cart() {
+-  const { cart, customer, requireLogin, updateQty, toast, store, setStorePicker } = useApp()
++  const { cart, customer, requireLogin, updateQty, toast, store, setStorePicker, clearStore } = useApp()
+   const nav = useNavigate()
+   if (!cart) return <p className="loading">Đang tải giỏ hàng…</p>
+ 
+@@ -59,6 +59,7 @@ export default function Cart() {
+             <Icon name="store" />
+             <span>{store ? <>Cửa hàng đã chọn: <b>Guardian {store.name}</b></> : 'Chưa chọn cửa hàng nhận'}</span>
+             <button className="textbtn" onClick={() => setStorePicker({})}>{store ? 'Đổi' : 'Chọn'}</button>
++            {store && <button className="textbtn muted-link" onClick={() => clearStore().catch((e) => toast(e.message))}>Bỏ chọn</button>}
+           </div>
+         </div>
+         <div>
+diff --git a/frontend/src/pages/Checkout.jsx b/frontend/src/pages/Checkout.jsx
+index 6049d28..51b4dbd 100644
+--- a/frontend/src/pages/Checkout.jsx
++++ b/frontend/src/pages/Checkout.jsx
+@@ -31,7 +31,7 @@ function BackToCart() {
+ }
+ 
+ function Form() {
+-  const { cart, customer, requireLogin, setDelivery, setStoreId, storeId, resetCart, toast } = useApp()
++  const { cart, customer, requireLogin, setDelivery, setStoreId, clearStore, storeId, resetCart, toast } = useApp()
+   const nav = useNavigate()
+   const [step, setStep] = useState(1)
+   const [info, setInfo] = useState({ recipientName: '', phone: '', email: '', address: '', pickupPersonName: '', pickupPersonPhone: '' })
+@@ -160,6 +160,9 @@ function Form() {
+                           {!s.canFulfill && <small className="err">Thiếu: {s.missingItems.join(', ')}</small>}
+                         </span>
+                         <span className={'stock ' + s.level}>{s.label}</span>
++                        {storeId === s.store.id && (
++                          <button type="button" className="textbtn" onClick={(e) => { e.preventDefault(); clearStore().catch((err) => toast(err.message)) }}>Bỏ chọn</button>
++                        )}
+                       </label>
+                     ))}
+                   </div>
+diff --git a/frontend/src/pages/Collections.jsx b/frontend/src/pages/Collections.jsx
+index fb3892b..0f7552e 100644
+--- a/frontend/src/pages/Collections.jsx
++++ b/frontend/src/pages/Collections.jsx
+@@ -1,54 +1,126 @@
+-import { Link } from 'react-router-dom'
+-import { money } from '../api/client'
++import { useEffect, useState } from 'react'
++import { Link, useLocation, useSearchParams } from 'react-router-dom'
++import { api, money, qs } from '../api/client'
++import Crumbs from '../components/Crumbs'
+ import Icon from '../components/Icon'
++import { ProductGrid } from '../components/ProductCard'
+ import { useApp } from '../context/AppContext'
++import { photoBg } from '../data/photos'
+ import Listing from './Listing'
+ 
+-function Banner({ tag, title, text, theme = 'a', children }) {
++const OVERLAY = { a: 'rgba(232,112,12,.93), rgba(232,112,12,.3)', b: 'rgba(120,76,32,.93), rgba(120,76,32,.3)', c: 'rgba(200,67,27,.93), rgba(200,67,27,.3)', d: 'rgba(29,122,140,.93), rgba(29,122,140,.3)' }
++
++function Banner({ tag, title, text, theme = 'a', photo, children }) {
+   return (
+-    <div className={'collection-banner ' + theme}>
++    <div className={'collection-banner ' + theme} style={photoBg(photo, OVERLAY[theme])}>
+       <div><small>{tag}</small><h2>{title}</h2><p>{text}</p></div>
+       {children}
+     </div>
+   )
+ }
+ 
++/**
++ * Trang bộ sưu tập: banner -> "Nổi bật nhất" -> mỗi ngành hàng một hàng sản phẩm nổi bật.
++ * Thêm ?all=1 để xem danh sách đầy đủ có bộ lọc.
++ */
++function CollectionPage({ query, title, banner, topLabel, topSort = 'popular', topBadge, rowSort = 'popular', rowNote }) {
++  const { meta, storeId } = useApp()
++  const { pathname } = useLocation()
++  const [params] = useSearchParams()
++  const [top, setTop] = useState(null)
++  const [rows, setRows] = useState(null)
++  const key = qs(query) + storeId
++
++  useEffect(() => {
++    let alive = true
++    setTop(null); setRows(null)
++    api('/api/products' + qs({ ...query, sort: topSort, limit: 5, storeId })).then((r) => alive && setTop(r))
++    Promise.all(meta.departments.map((d) =>
++      api('/api/products' + qs({ ...query, department: d.slug, sort: rowSort, limit: 5, storeId }))
++        .then((r) => ({ d, r })).catch(() => ({ d, r: { total: 0, items: [] } }))))
++      .then((list) => alive && setRows(list.filter((x) => x.r.total > 0)))
++    return () => { alive = false }
++    // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, [key])
++
++  if (params.get('all')) return <Listing preset={{ ...query, title, intro: banner }} />
++
++  return (
++    <div className="wrap">
++      <Crumbs items={[[title]]} />
++      {banner}
++      <section className="block featured">
++        <header>
++          <h2><Icon name="sparkle" /> {topLabel}</h2>
++          {top && <small>{top.total} sản phẩm trong mục</small>}
++          <Link to={pathname + '?all=1'} className="more">Xem tất cả</Link>
++        </header>
++        {top ? <ProductGrid items={top.items} badge={topBadge} /> : <p className="loading">Đang tải…</p>}
++      </section>
++      {rows?.map(({ d, r }) => (
++        <section key={d.code} className="block">
++          <header>
++            <h2>{d.name}</h2>
++            <small>{rowNote ? rowNote(r) : `${r.total} sản phẩm`}</small>
++            <Link to={`/c/${d.slug}` + qs(listingParams(query))} className="more">Xem thêm</Link>
++          </header>
++          <ProductGrid items={r.items} />
++        </section>
++      ))}
++      {rows && rows.length === 0 && <p className="empty">Chưa có sản phẩm trong mục này.</p>}
++      <div className="center"><Link to={pathname + '?all=1'} className="btn ghost pill"><Icon name="filter" size={16} /> Xem tất cả và lọc chi tiết</Link></div>
++    </div>
++  )
++}
++
++// Tham số mà trang ngành hàng (/c/...) hiểu được
++const listingParams = (q) => {
++  const { collection, gift, exclusive } = q
++  return { collection, gift, exclusive }
++}
++
++const rank = (p, i) => (i < 3 ? `TOP ${i + 1}` : null)
++
+ export const Awards = () => (
+-  <Listing preset={{ collection: 'AWARDS', title: 'Guardian Awards 2026', intro: (
+-    <Banner tag="GUARDIAN AWARDS 2026" title="Top sản phẩm được yêu thích" text="3 sản phẩm bán chạy nhất của từng nhóm, xếp theo lượt mua (dữ liệu mẫu)." />
+-  ) }} />
++  <CollectionPage query={{ collection: 'AWARDS' }} title="Guardian Awards 2026" topLabel="Quán quân bán chạy" topBadge={rank}
++    rowNote={() => 'Top 3 mỗi nhóm sản phẩm'}
++    banner={<Banner photo="awards" tag="GUARDIAN AWARDS 2026" title="Top sản phẩm được yêu thích" text="3 sản phẩm bán chạy nhất của từng nhóm, xếp theo lượt mua (dữ liệu mẫu)." />} />
+ )
+ 
+ export const Combo = () => (
+-  <Listing preset={{ collection: 'COMBO', title: 'Combo giá tốt', intro: (
+-    <Banner tag="COMBO & BỘ QUÀ" title="Mua theo bộ, tiết kiệm hơn" text="Bộ quà tặng, set nhiều món và combo routine. Mua lẻ? Xem mục “Thường mua cùng nhau” ở trang sản phẩm." theme="b" />
+-  ) }} />
++  <CollectionPage query={{ collection: 'COMBO' }} title="Combo giá tốt" topLabel="Combo giảm sâu nhất" topSort="discount"
++    topBadge={(p) => (p.discountPercent ? `-${p.discountPercent}%` : null)}
++    banner={<Banner photo="combo" tag="COMBO & BỘ QUÀ" title="Mua theo bộ, tiết kiệm hơn" text="Bộ quà tặng, set nhiều món và combo routine." theme="b" />} />
+ )
+ 
+ export const NewArrivals = () => (
+-  <Listing preset={{ collection: 'NEW', title: 'Hàng mới về', intro: (
+-    <Banner tag="HÀNG MỚI VỀ" title="Vừa lên kệ" text="Những sản phẩm mới nhất tại Guardian (dữ liệu mẫu)." theme="c" />
+-  ) }} />
++  <CollectionPage query={{ collection: 'NEW' }} title="Hàng mới về" topLabel="Vừa lên kệ" topSort="newest" rowSort="newest" topBadge={() => 'MỚI'}
++    banner={<Banner photo="newArrivals" tag="HÀNG MỚI VỀ" title="Vừa lên kệ" text="Những sản phẩm mới nhất tại Guardian (dữ liệu mẫu)." theme="c" />} />
+ )
+ 
+ export const Travel = () => (
+-  <Listing preset={{ collection: 'TRAVEL', title: 'Du lịch gọn nhẹ', intro: (
+-    <Banner tag="DU LỊCH GỌN NHẸ" title="Cỡ mini cho mọi chuyến đi" text="Chai, tuýp đến 50 ml và bản mini. Kiểm tra quy định chất lỏng của hãng bay trước khi bay." theme="d">
+-      <Link to="/cam-nang/mang-gi-khi-di-du-lich" className="btn pill">Đọc: Mang gì khi đi du lịch</Link>
+-    </Banner>
+-  ) }} />
++  <CollectionPage query={{ collection: 'TRAVEL' }} title="Du lịch gọn nhẹ" topLabel="Cỡ mini bán chạy" topBadge={(p) => p.volumeLabel}
++    banner={(
++      <Banner photo="travel" tag="DU LỊCH GỌN NHẸ" title="Cỡ mini cho mọi chuyến đi" text="Chai, tuýp đến 50 ml và bản mini. Kiểm tra quy định chất lỏng của hãng bay trước khi bay." theme="d">
++        <Link to="/cam-nang/mang-gi-khi-di-du-lich" className="btn pill">Đọc: Mang gì khi đi du lịch</Link>
++      </Banner>
++    )} />
+ )
+ 
+ export const BuyOneGetOne = () => (
+-  <Listing preset={{ gift: true, title: 'Mua 1 tặng 1 & quà kèm', intro: (
+-    <Banner tag="MUA LÀ CÓ QUÀ" title="Quà tặng kèm khi mua" text="Quà áp dụng theo từng sản phẩm, số lượng có hạn. Xem chi tiết quà ở trang sản phẩm." theme="b" />
+-  ) }} />
++  <CollectionPage query={{ gift: true }} title="Mua 1 tặng 1 & quà kèm" topLabel="Quà tặng hấp dẫn nhất" topBadge={() => 'CÓ QUÀ'}
++    banner={<Banner photo="gift" tag="MUA LÀ CÓ QUÀ" title="Quà tặng kèm khi mua" text="Quà áp dụng theo từng sản phẩm, số lượng có hạn. Xem chi tiết quà ở trang sản phẩm." theme="b" />} />
++)
++
++export const Exclusive = () => (
++  <CollectionPage query={{ exclusive: true }} title="Độc Quyền Guardian" topLabel="Độc quyền nổi bật" topBadge={() => 'ĐỘC QUYỀN'}
++    banner={<Banner photo="exclusive" tag="ĐỘC QUYỀN GUARDIAN" title="Chỉ có tại Guardian" text="Sản phẩm phân phối độc quyền và thương hiệu riêng Guardian (dữ liệu mẫu)." theme="c" />} />
+ )
+ 
+ function MemberIntro() {
+   const { customer, requireLogin, cart } = useApp()
+   return (
+-    <Banner tag="HỘI CAM" title={customer ? 'Bạn đang là thành viên Hội Cam' : 'Tham gia Hội Cam – miễn phí'}
++    <Banner photo="member" tag="HỘI CAM" title={customer ? 'Bạn đang là thành viên Hội Cam' : 'Tham gia Hội Cam – miễn phí'}
+       text="Giá riêng cho thành viên ở các sản phẩm dưới đây, mã HOICAM33 giảm 33K cho đơn từ 299K, lưu routine và nhắc mua lại." theme="a">
+       <div className="chiprow">
+         {customer
+@@ -60,4 +132,7 @@ function MemberIntro() {
+   )
+ }
+ 
+-export const Member = () => <Listing preset={{ collection: 'MEMBER', title: 'Ưu đãi Hội Cam', intro: <MemberIntro /> }} />
++export const Member = () => (
++  <CollectionPage query={{ collection: 'MEMBER' }} title="Ưu đãi Hội Cam" topLabel="Giá thành viên tốt nhất" topSort="discount"
++    topBadge={(p) => (p.memberPrice ? 'HỘI CAM ' + money(p.memberPrice) : null)} banner={<MemberIntro />} />
++)
+diff --git a/frontend/src/pages/Guide.jsx b/frontend/src/pages/Guide.jsx
+index 91591f4..6845ba7 100644
+--- a/frontend/src/pages/Guide.jsx
++++ b/frontend/src/pages/Guide.jsx
+@@ -1,6 +1,7 @@
+ import { useEffect, useState } from 'react'
+ import { Link, useParams } from 'react-router-dom'
+ import { api, qs } from '../api/client'
++import Cover from '../components/Cover'
+ import Crumbs from '../components/Crumbs'
+ import Icon from '../components/Icon'
+ import { ProductGrid } from '../components/ProductCard'
+@@ -20,7 +21,7 @@ export function GuideList() {
+       <div className="articles">
+         {list.map((a) => (
+           <Link key={a.slug} to={'/cam-nang/' + a.slug}>
+-            <div className={'art-cover ' + a.cover}><Icon name="book" size={34} /></div>
++            <Cover a={a} />
+             <small className="art-meta">{a.topic} · {a.minutes} phút đọc</small>
+             <b>{a.title}</b><p>{a.summary}</p>
+           </Link>
+@@ -54,7 +55,7 @@ export function GuideArticle() {
+       <Crumbs items={[['Cẩm nang làm đẹp', '/cam-nang'], [a.title]]} />
+       <div className="article-layout">
+         <article className="article card">
+-          <div className={'art-cover big ' + a.cover}><Icon name="book" size={48} /></div>
++          <Cover a={a} big />
+           <small className="art-meta">{a.topic} · {a.minutes} phút đọc · Bài viết mẫu</small>
+           <h1>{a.title}</h1>
+           <p className="lead">{a.summary}</p>
+diff --git a/frontend/src/pages/Home.jsx b/frontend/src/pages/Home.jsx
+index 27e7354..1cae060 100644
+--- a/frontend/src/pages/Home.jsx
++++ b/frontend/src/pages/Home.jsx
+@@ -4,12 +4,14 @@ import { api, qs, readList } from '../api/client'
+ import Icon from '../components/Icon'
+ import { ProductGrid } from '../components/ProductCard'
+ import { useApp } from '../context/AppContext'
++import Cover from '../components/Cover'
+ import { ARTICLES } from '../data/articles'
++import { photoBg } from '../data/photos'
+ 
+ const SLIDES = [
+-  { tag: 'GUARDIAN AWARDS 2026', title: 'Săn deal đẹp cuối năm', sub: 'Ưu đãi đến 40% · FREESHIP đơn từ 0đ', to: '/guardian-awards', theme: 'a' },
+-  { tag: 'MUA LÀ CÓ QUÀ', title: "d'Alba White Truffle", sub: 'Tặng mặt nạ & kem chống nắng mini', to: '/products/114', theme: 'b' },
+-  { tag: 'AI BEAUTY ADVISOR', title: 'Chưa biết chọn gì?', sub: 'Trả lời 7 câu hỏi, nhận tối đa 3 gợi ý', to: '/advice', theme: 'c' },
++  { tag: 'GUARDIAN AWARDS 2026', title: 'Săn deal đẹp cuối năm', sub: 'Ưu đãi đến 40% · FREESHIP đơn từ 0đ', to: '/guardian-awards', theme: 'a', photo: 'hero1' },
++  { tag: 'MUA LÀ CÓ QUÀ', title: "d'Alba White Truffle", sub: 'Tặng mặt nạ & kem chống nắng mini', to: '/products/114', theme: 'b', photo: 'hero2' },
++  { tag: 'AI BEAUTY ADVISOR', title: 'Chưa biết chọn gì?', sub: 'Trả lời 7 câu hỏi, nhận tối đa 3 gợi ý', to: '/advice', theme: 'c', photo: 'hero3' },
+ ]
+ 
+ const QUICK = [
+@@ -51,7 +53,7 @@ function Carousel() {
+   const s = SLIDES[i]
+   return (
+     <div className="hero">
+-      <Link to={s.to} className={'slide ' + s.theme}>
++      <Link to={s.to} className={'slide ' + s.theme} style={photoBg(s.photo, s.theme === 'b' ? 'rgba(120,76,32,.92), rgba(120,76,32,.25)' : s.theme === 'c' ? 'rgba(200,67,27,.92), rgba(200,67,27,.25)' : undefined)}>
+         <span>{s.tag}</span><h1>{s.title}</h1><p>{s.sub}</p><em>Khám phá ngay</em>
+       </Link>
+       <button className="arrow l" aria-label="Banner trước" onClick={() => setI((i + SLIDES.length - 1) % SLIDES.length)}><Icon name="left" /></button>
+@@ -96,8 +98,8 @@ export default function Home() {
+       <div className="hero-row">
+         <Carousel />
+         <div className="side-banners">
+-          <Link to="/voucher" className="side a"><b>Voucher đến 100K</b><span>Cho đơn từ 699K</span></Link>
+-          <Link to="/stores" className="side b"><b>Nhận tại cửa hàng</b><span>Giữ hàng, trả tại quầy</span></Link>
++          <Link to="/voucher" className="side a photo" style={photoBg('voucher', 'rgba(255,227,199,.96), rgba(255,227,199,.55)', 700)}><b>Voucher đến 100K</b><span>Cho đơn từ 699K</span></Link>
++          <Link to="/stores" className="side b photo" style={photoBg('pickup', 'rgba(229,244,234,.96), rgba(229,244,234,.5)', 700)}><b>Nhận tại cửa hàng</b><span>Giữ hàng, trả tại quầy</span></Link>
+         </div>
+       </div>
+ 
+@@ -185,7 +187,7 @@ export default function Home() {
+         <header><h2>Tin tức & Cẩm nang làm đẹp</h2><Link to="/cam-nang" className="more">Xem tất cả</Link></header>
+         <div className="articles">
+           {ARTICLES.slice(0, 3).map((a) => (
+-            <Link key={a.slug} to={'/cam-nang/' + a.slug}><div className={'art-cover ' + a.cover}><Icon name="book" size={34} /></div><small className="art-meta">{a.topic} · {a.minutes} phút đọc</small><b>{a.title}</b><p>{a.summary}</p></Link>
++            <Link key={a.slug} to={'/cam-nang/' + a.slug}><Cover a={a} /><small className="art-meta">{a.topic} · {a.minutes} phút đọc</small><b>{a.title}</b><p>{a.summary}</p></Link>
+           ))}
+         </div>
+       </section>
+diff --git a/frontend/src/pages/Listing.jsx b/frontend/src/pages/Listing.jsx
+index 9491155..6b93aa2 100644
+--- a/frontend/src/pages/Listing.jsx
++++ b/frontend/src/pages/Listing.jsx
+@@ -13,6 +13,7 @@ const SORTS = [
+ ]
+ const MULTI = ['skin', 'concern', 'category', 'brand', 'volume', 'discount']
+ const PAGE = 20
++const COLLECTION_NAME = { AWARDS: 'Guardian Awards', COMBO: 'Combo giá tốt', MEMBER: 'Giá Hội Cam', NEW: 'Hàng mới về', TRAVEL: 'Du lịch gọn nhẹ' }
+ 
+ /** Trang danh sách: ngành hàng, tìm kiếm, độc quyền, quà tặng. Bộ lọc nằm hết trên URL. */
+ export default function Listing({ preset }) {
+@@ -35,10 +36,15 @@ export default function Listing({ preset }) {
+   const minRating = params.get('minRating')
+   const inStore = params.get('inStore') === '1' && !!storeId
+   const sort = params.get('sort') || (q ? 'relevance' : 'popular')
++  // Từ trang bộ sưu tập bấm "Xem thêm" một ngành hàng: giữ phạm vi bộ sưu tập
++  const collection = params.get('collection')
++  const giftOnly = params.get('gift') === 'true'
++  const exclusiveOnly = params.get('exclusive') === 'true'
++  const [featured, setFeatured] = useState(null)
+ 
+   const query = qs({
+     q, ...sel, minPrice, maxPrice, minRating, sort, department: slug, storeId,
+-    inStockOnly: inStore, ...presetQuery,
++    inStockOnly: inStore, collection, gift: giftOnly || undefined, exclusive: exclusiveOnly || undefined, ...presetQuery,
+   })
+ 
+   useEffect(() => {
+@@ -49,6 +55,15 @@ export default function Listing({ preset }) {
+   }, [query])
+   useEffect(() => { setData(null) }, [pathname])
+ 
++  // "Nổi bật trong ngành hàng": 5 sản phẩm bán chạy nhất, chỉ hiện khi chưa lọc
++  const plain = !!slug && [...params.keys()].length === 0
++  useEffect(() => {
++    if (!plain) { setFeatured(null); return }
++    let alive = true
++    api('/api/products' + qs({ department: slug, sort: 'popular', limit: 5, storeId })).then((r) => alive && setFeatured(r.items)).catch(() => {})
++    return () => { alive = false }
++  }, [plain, slug, storeId])
++
+   function update(changes) {
+     const next = new URLSearchParams(params)
+     Object.entries(changes).forEach(([k, v]) => {
+@@ -75,6 +90,9 @@ export default function Listing({ preset }) {
+     }))),
+     ...(minPrice || maxPrice ? [{ key: 'price', label: `${money(Number(minPrice || 0))} – ${maxPrice ? money(Number(maxPrice)) : 'trở lên'}`, clear: () => update({ minPrice: null, maxPrice: null }) }] : []),
+     ...(minRating ? [{ key: 'rating', label: `Từ ${minRating} sao`, clear: () => update({ minRating: null }) }] : []),
++    ...(collection ? [{ key: 'col', label: 'Mục: ' + (COLLECTION_NAME[collection] || collection), clear: () => update({ collection: null }) }] : []),
++    ...(giftOnly ? [{ key: 'gift', label: 'Mua là có quà', clear: () => update({ gift: null }) }] : []),
++    ...(exclusiveOnly ? [{ key: 'excl', label: 'Độc quyền Guardian', clear: () => update({ exclusive: null }) }] : []),
+     ...(inStore ? [{ key: 'stock', label: 'Còn hàng tại ' + store?.name, clear: () => update({ inStore: null }) }] : []),
+   ]
+   const clearAll = () => setParams(q ? { q } : {}, { replace: true })
+@@ -95,6 +113,13 @@ export default function Listing({ preset }) {
+ 
+       {intro}
+ 
++      {plain && featured?.length > 0 && (
++        <section className="block featured">
++          <header><h2><Icon name="sparkle" /> Nổi bật trong {department?.name}</h2><small>Bán chạy nhất</small></header>
++          <ProductGrid items={featured} badge={(p, i) => (i < 3 ? 'TOP ' + (i + 1) : null)} />
++        </section>
++      )}
++
+       {tabs.length > 0 && (
+         <div className="tabs" role="tablist">
+           <button role="tab" aria-selected={!sel.category.length} className={!sel.category.length ? 'on' : ''} onClick={() => update({ category: [] })}>Tất cả</button>
+diff --git a/frontend/src/pages/Product.jsx b/frontend/src/pages/Product.jsx
+index 42efd7d..cf89e18 100644
+--- a/frontend/src/pages/Product.jsx
++++ b/frontend/src/pages/Product.jsx
+@@ -172,7 +172,7 @@ export default function Product() {
+           </div>
+           <p className="store-status">
+             {store && p.stock ? (
+-              <><StockBadge stock={p.stock} /> tại <b>Guardian {store.name}</b> · <button className="textbtn" onClick={pickStore}>Xem cửa hàng khác</button>
++              <><StockBadge stock={p.stock} /> tại <b>Guardian {store.name}</b> · <button className="textbtn" onClick={pickStore}>Xem cửa hàng khác</button> · <button className="textbtn" onClick={() => app.clearStore()}>Bỏ chọn</button>
+                 {out && <> · Bạn vẫn có thể đổi cửa hàng để nhận hoặc giao tận nơi.</>}</>
+             ) : <><Icon name="info" size={14} /> Chọn cửa hàng để kiểm tra còn hàng nhận tại quầy.</>}
+           </p>
+diff --git a/frontend/src/pages/Vouchers.jsx b/frontend/src/pages/Vouchers.jsx
+index 3251e0c..64a9f8c 100644
+--- a/frontend/src/pages/Vouchers.jsx
++++ b/frontend/src/pages/Vouchers.jsx
+@@ -4,6 +4,7 @@ import { api, money } from '../api/client'
+ import Crumbs from '../components/Crumbs'
+ import Icon from '../components/Icon'
+ import { useApp } from '../context/AppContext'
++import { photoBg } from '../data/photos'
+ 
+ /** Cổng voucher: xem điều kiện, sao chép mã, áp thẳng vào giỏ. */
+ export default function Vouchers() {
+@@ -32,7 +33,7 @@ export default function Vouchers() {
+   return (
+     <div className="wrap">
+       <Crumbs items={[['Cổng voucher']]} />
+-      <div className="voucher-hero">
++      <div className="voucher-hero" style={photoBg('voucher')}>
+         <div>
+           <small>CỔNG VOUCHER</small>
+           <h1>Voucher Xtra đến 100K</h1>
+diff --git a/frontend/src/styles.css b/frontend/src/styles.css
+index e81877a..93d4c2c 100644
+--- a/frontend/src/styles.css
++++ b/frontend/src/styles.css
+@@ -435,6 +435,29 @@ table { border-collapse: collapse; width: 100%; }
+ .back-cart:hover { background: #fff; color: var(--orange-d); }
+ .back-cart em { font-style: normal; display: inline-flex; align-items: center; gap: 4px; background: #fff; color: var(--orange-d); border-radius: 999px; padding: 2px 9px; font-size: 12.5px; }
+ 
++
++/* ===== Ảnh thật, nổi bật, menu tài khoản, bỏ chọn cửa hàng ===== */
++.art-cover { position: relative; overflow: hidden; }
++.art-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
++.side.photo b, .side.photo span { text-shadow: 0 1px 0 rgba(255,255,255,.4); }
++.slide { background-size: cover; background-position: center; }
++.rank-badge { position: absolute; top: 6px; left: 6px; z-index: 1; background: var(--red); color: #fff; font-size: 10.5px; font-weight: 800; border-radius: 6px; padding: 2px 7px; letter-spacing: .3px; max-width: calc(100% - 12px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
++.featured { background: #fff; border: 1px solid #fbd3ad; border-radius: 16px; padding: 16px; }
++.featured > header h2 { display: flex; align-items: center; gap: 8px; color: var(--orange-d); }
++.user-menu { position: relative; }
++.user-menu .head-pill { gap: 6px; }
++.user-drop { position: absolute; right: 0; top: calc(100% + 8px); z-index: 70; width: 240px; background: #fff; color: var(--text); border-radius: 12px; box-shadow: 0 14px 40px rgba(0,0,0,.18); padding: 6px; display: flex; flex-direction: column; }
++.user-drop p { margin: 0 0 4px; padding: 8px 10px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; } .user-drop p small { color: var(--orange-d); font-weight: 700; font-size: 11px; }
++.user-drop a, .user-drop button { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 8px; text-align: left; font-size: 14px; }
++.user-drop a:hover, .user-drop button:hover { background: var(--soft); color: var(--orange-d); }
++.user-drop .logout { color: var(--red); border-top: 1px solid var(--line); margin-top: 4px; border-radius: 0 0 8px 8px; }
++.store-link { display: inline-flex; align-items: center; gap: 2px; }
++.store-link .unpick { width: 18px; height: 18px; border-radius: 50%; background: rgba(255,255,255,.25); display: inline-grid; place-items: center; }
++.store-link .unpick:hover { background: #fff; color: var(--orange-d); }
++.picked { display: inline-flex; align-items: center; gap: 4px; color: var(--green); font-weight: 700; font-size: 13px; }
++.pick-list label .textbtn { font-size: 12.5px; white-space: nowrap; }
++.muted-link { color: var(--muted); }
++
+ /* ===== Xem giao diện app (khung điện thoại) ===== */
+ .modebutton { display: inline-flex; align-items: center; gap: 4px; background: var(--orange); color: #fff; border-radius: 999px; padding: 1px 10px; font-weight: 700; font-size: 11.5px; }
+ .phone-stage { position: fixed; inset: 0; z-index: 300; background: #efe9e3; display: flex; align-items: center; justify-content: center; gap: 40px; padding: 16px; }
+@@ -461,6 +484,8 @@ table { border-collapse: collapse; width: 100%; }
+   .buybar { bottom: 62px; }
+   .ai-panel { bottom: 70px; height: min(620px, calc(100vh - 90px)); }
+   .modebutton, .phone-stage { display: none; }
++  .user-menu .head-pill > span, .user-menu .head-pill > svg:last-child { display: none; } .user-drop { right: -46px; }
++  .featured { padding: 12px 10px; }
+   .join-card, .member-card, .article-layout { grid-template-columns: 1fr; }
+   .member-stats a { padding: 8px 2px; } .member-stats a b { font-size: 17px; } .member-stats a span { font-size: 10.5px; }
+   .shortcut-grid { grid-template-columns: repeat(3, 1fr); }

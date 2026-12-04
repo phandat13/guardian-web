@@ -1,90 +1,382 @@
-import { useEffect, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
-import { api, money, qs } from '../api/client'
-import { useApp } from '../context/AppContext'
+import { useEffect, useRef, useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { api, fmtDate, money, qs, readList } from '../api/client'
+import Crumbs from '../components/Crumbs'
+import Icon from '../components/Icon'
+import { Price, Stars } from '../components/Price'
 import ProductArt from '../components/ProductArt'
-import ProductCard from '../components/ProductCard'
+import { ProductGrid } from '../components/ProductCard'
+import StockBadge from '../components/StockBadge'
+import { useApp } from '../context/AppContext'
+
+const TABS = [['intro', 'Giới thiệu'], ['benefit', 'Công dụng'], ['ingredient', 'Thành phần'], ['usage', 'Hướng dẫn sử dụng'], ['reviews', 'Đánh giá']]
+const shortDate = (iso) => iso.slice(8, 10) + '.' + iso.slice(5, 7)
 
 export default function Product() {
   const { id } = useParams()
-  const { storeId, store, addToCart, toast } = useApp()
   const nav = useNavigate()
+  const app = useApp()
+  const { meta, storeId, store, customer, recordView, quickAdd, setStorePicker, openAdvisor, toast } = app
   const [d, setD] = useState(null)
   const [error, setError] = useState(null)
+  const [qty, setQty] = useState(1)
+  const [view, setView] = useState(0)
+  const [sticky, setSticky] = useState(false)
+  const buyRef = useRef(null)
 
   useEffect(() => {
-    setD(null)
-    api(`/api/products/${id}` + qs({ storeId })).then(setD).catch((e) => setError(e.message))
-  }, [id, storeId])
+    let alive = true
+    setError(null)
+    api('/api/products/' + id + qs({ storeId }))
+      .then((r) => { if (alive) { setD(r); recordView(r.product.id) } })
+      .catch((e) => alive && setError(e.message))
+    return () => { alive = false }
+  }, [id, storeId, customer, recordView])
 
-  if (error) return <div className="box"><p>{error}</p></div>
-  if (!d) return <p className="loading">Đang tải…</p>
+  useEffect(() => { setQty(1); setView(0) }, [id])
+
+  useEffect(() => {
+    const onScroll = () => setSticky(buyRef.current ? buyRef.current.getBoundingClientRect().bottom < 0 : false)
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [])
+
+  if (error) return <div className="wrap empty"><h2>{error}</h2><Link to="/search" className="btn orange">Tìm sản phẩm khác</Link></div>
+  if (!d || String(d.product.id) !== id) return <p className="loading">Đang tải…</p>
+
   const p = d.product
-  const inStock = p.stock?.available
+  const dept = meta.departments.find((x) => x.code === p.department)
+  const wished = app.wishlist.includes(p.id)
+  const out = p.stock && !p.stock.available
+  const jump = (key) => document.getElementById('tab-' + key)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+
+  async function buyNow() {
+    if (await quickAdd(p, qty)) nav('/checkout')
+  }
+  function compare() {
+    const other = d.variants.find((v) => v.id !== p.id) || d.related[0]
+    if (other) app.setCompare([p.id, other.id])
+    else toast('Chưa có sản phẩm cùng nhóm để so sánh')
+  }
+  async function share() {
+    try {
+      await navigator.clipboard.writeText(window.location.href)
+      toast('Đã sao chép đường dẫn sản phẩm')
+    } catch { toast(window.location.href) }
+  }
+
+  const pickStore = () => setStorePicker({ product: p })
+
+  const qtyBox = (
+    <div className="qty">
+      <button aria-label="Giảm số lượng" onClick={() => setQty(Math.max(1, qty - 1))}>−</button>
+      <span>{qty}</span>
+      <button aria-label="Tăng số lượng" onClick={() => setQty(Math.min(20, qty + 1))}>+</button>
+    </div>
+  )
+
+  return (
+    <div className="wrap pdp">
+      <Crumbs items={[[dept?.name || 'Sản phẩm', dept && '/c/' + dept.slug], [p.brand + ' ' + p.name]]} />
+
+      <div className="pdp-top">
+        <div className="pdp-left">
+          <div className="gallery">
+            <div className="main-art">
+              <ProductArt p={p} view={view} />
+              {d.promotions.length > 0 && <span className="promo-badge">QUÀ TẶNG · đến {shortDate(d.promotions[0].endsOn)}</span>}
+            </div>
+            <div className="thumbs">
+              {[0, 1, 2].map((v) => (
+                <button key={v} className={view === v ? 'on' : ''} aria-label={'Ảnh ' + (v + 1)} onClick={() => setView(v)}><ProductArt p={p} view={v} /></button>
+              ))}
+            </div>
+            <div className="usp">
+              <span><Icon name="truck" /> Freeship đơn từ 0đ</span>
+              <span><Icon name="bolt" /> Giao siêu tốc 2H</span>
+              <span><Icon name="ticket" /> Bạn mới nhận mã 10%</span>
+            </div>
+          </div>
+
+          {d.boughtTogether.length > 0 && <BoughtTogether main={p} others={d.boughtTogether} />}
+        </div>
+
+        <div className="pdp-info">
+          <h1>{p.productType} {p.brand} {p.name} {p.volumeLabel}</h1>
+          <div className="meta-line">
+            <button className="textbtn" onClick={() => jump('reviews')}><Stars value={p.rating} count={p.ratingCount} /></button>
+            <span>Thương hiệu <Link to={'/search' + qs({ brand: p.brand })}>{p.brand.toUpperCase()}</Link></span>
+            <span>SKU: {p.sku}</span>
+          </div>
+          <div className="price-line">
+            <Price p={p} big />
+            <div className="icon-acts">
+              <button onClick={compare}>So sánh <Icon name="compare" /></button>
+              <button aria-label="Yêu thích" aria-pressed={wished} className={wished ? 'on' : ''} onClick={() => app.toggleWish(p.id)}>
+                <Icon name="heart" size={22} fill={wished ? 'currentColor' : 'none'} />
+              </button>
+              <button aria-label="Chia sẻ" onClick={share}><Icon name="share" size={22} /></button>
+            </div>
+          </div>
+          {p.memberPrice && (
+            <div className="member-box">
+              <Icon name="user" /> <span>Giá Hội Cam <b>{money(p.memberPrice)}</b> – xác thực SĐT bằng OTP trên web, không cần tải app.</span>
+              {!customer && <button className="textbtn" onClick={() => app.requireLogin()}>Đăng nhập</button>}
+            </div>
+          )}
+
+          {d.variants.length > 1 && (
+            <div className="variants">
+              <p><b>Phân loại:</b> {p.name} {p.volumeLabel}</p>
+              <div>
+                {d.variants.map((v) => (
+                  <Link key={v.id} to={'/products/' + v.id} replace className={v.id === p.id ? 'on' : ''} title={v.volumeLabel}>
+                    <span className="thumb"><ProductArt p={v} /></span><small>{v.volumeLabel}</small>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {d.promotions.map((g, i) => (
+            <details key={g.id} className="gift" open={i < 2}>
+              <summary>
+                <Icon name="gift" /> <span>{g.title} | {shortDate(g.startsOn)} – {shortDate(g.endsOn)}
+                  <small>Áp dụng {fmtDate(g.startsOn)} – {fmtDate(g.endsOn)}</small></span>
+              </summary>
+              <div className="gift-item">
+                <span className="gift-art"><Icon name="gift" size={26} /></span>
+                <div><b>{g.giftName}</b>
+                  <p><b className="price">0đ</b> {g.giftValue > 0 && <s>{money(g.giftValue)}</s>} <span className="off">Quà tặng kèm</span></p>
+                  <small>* Số lượng quà có hạn.</small></div>
+              </div>
+            </details>
+          ))}
+
+          <div className="voucher-box">
+            <h3><Icon name="ticket" /> Voucher Tiết Kiệm</h3>
+            <ul>
+              <li><b>Giảm 40K</b> đơn từ 399K <em>KHOEDEP40</em></li>
+              <li><b>Giảm 70K</b> đơn từ 599K <em>KHOEDEP70</em></li>
+              <li><b>Giảm 100K</b> đơn từ 699K <em>KHOEDEP100</em></li>
+              <li><b>Giảm 33K</b> đơn từ 299K – riêng Hội Cam <em>HOICAM33</em></li>
+            </ul>
+            <small>Chọn mã tại giỏ hàng hoặc bước thanh toán. Ưu đãi minh họa.</small>
+          </div>
+
+          <div className="buy" ref={buyRef}>
+            {qtyBox}
+            <button className="btn green" onClick={pickStore}><Icon name="store" /> {store ? 'Đổi cửa hàng' : 'Chọn cửa hàng'}</button>
+            <button className="btn orange" disabled={out} onClick={() => quickAdd(p, qty)}><Icon name="cart" /> THÊM VÀO GIỎ</button>
+            <button className="btn red" disabled={out} onClick={buyNow}>MUA NGAY</button>
+          </div>
+          <p className="store-status">
+            {store && p.stock ? (
+              <><StockBadge stock={p.stock} /> tại <b>Guardian {store.name}</b> · <button className="textbtn" onClick={pickStore}>Xem cửa hàng khác</button> · <button className="textbtn" onClick={() => app.clearStore()}>Bỏ chọn</button>
+                {out && <> · Bạn vẫn có thể đổi cửa hàng để nhận hoặc giao tận nơi.</>}</>
+            ) : <><Icon name="info" size={14} /> Chọn cửa hàng để kiểm tra còn hàng nhận tại quầy.</>}
+          </p>
+          {out && (
+            <button className="btn ghost block" onClick={async () => {
+              try { await app.addToCart(p.id, qty); await app.setDelivery('DELIVERY'); nav('/cart') } catch (e) { toast(e.message) }
+            }}>Mua và giao tận nơi</button>
+          )}
+          <button className="ask-ai" onClick={() => openAdvisor(p)}><Icon name="sparkle" /> Hỏi trợ lý AI: sản phẩm này có hợp da tôi không?</button>
+        </div>
+      </div>
+
+      <div className="tabs sticky-tabs">
+        {TABS.map(([key, label]) => <button key={key} onClick={() => jump(key)}>{label}{key === 'reviews' && p.ratingCount > 0 ? ` (${p.ratingCount})` : ''}</button>)}
+      </div>
+
+      <div className="pdp-detail">
+        <div>
+          <section id="tab-intro">
+            <h2>Giới thiệu</h2>
+            <p>{d.description || 'Chưa có mô tả.'}</p>
+          </section>
+
+          <section id="tab-benefit">
+            <div className="benefit-box">
+              <h3>Lợi ích nổi bật</h3>
+              {d.benefits.length ? <ul>{d.benefits.map((b) => <li key={b}><Icon name="check" size={16} /> {b}</li>)}</ul> : <p>Chưa có dữ liệu.</p>}
+            </div>
+            <h3>Phù hợp với:</h3>
+            <dl className="suit">
+              <dt>Loại da</dt><dd>{p.skinTypes.length ? p.skinTypes.map((s) => <Link key={s.code} to={'/c/cham-soc-da-mat?skin=' + s.code} className="chip soft">Da {s.name.toLowerCase()}</Link>) : 'Chưa có dữ liệu'}</dd>
+              <dt>Mối quan tâm</dt><dd>{p.concerns.length ? p.concerns.map((c) => <Link key={c.code} to={'/c/cham-soc-da-mat?concern=' + c.code} className="chip soft">{c.name}</Link>) : 'Chưa có dữ liệu'}</dd>
+              <dt>Đối tượng</dt><dd>{p.department === 'MOM_BABY' ? 'Trẻ em – theo hướng dẫn trên nhãn' : p.department === 'MEN' ? 'Nam giới' : 'Người lớn'}</dd>
+            </dl>
+          </section>
+
+          <details id="tab-ingredient" className="acc" open>
+            <summary>Thành phần</summary>
+            {d.ingredients.length ? (
+              <table className="ing">
+                <thead><tr><th>Thành phần nổi bật</th><th>Vai trò</th></tr></thead>
+                <tbody>{d.ingredients.map((x) => <tr key={x.name}><td>{x.name}</td><td>{x.role || 'Chưa có dữ liệu'}</td></tr>)}</tbody>
+              </table>
+            ) : <p>Chưa có dữ liệu thành phần.</p>}
+            <p className="tiny">Chỉ liệt kê thành phần nổi bật. Xem bảng thành phần đầy đủ trên bao bì.</p>
+          </details>
+
+          <details id="tab-usage" className="acc" open>
+            <summary>Hướng dẫn sử dụng</summary>
+            <p>{d.usageGuide}</p>
+            <p><b>Tần suất tham khảo:</b> {d.defaultTimesPerDay} lần/ngày, khoảng {Number(d.defaultDoseMl)} ml mỗi lần.{' '}
+              <Link to={'/refill?productId=' + p.id}>Ước tính ngày cần mua lại</Link></p>
+          </details>
+        </div>
+
+        <aside>
+          <h3>Thông tin thêm</h3>
+          <table className="specs">
+            <tbody>
+              {[['Thương hiệu', p.brand], ['SKU', p.sku], ['Xuất xứ thương hiệu', d.origin], ['Nơi sản xuất', d.madeIn],
+                ['Hạn sử dụng', d.shelfLife], ['Dung tích', p.volumeLabel], ['Phân loại', p.productType], ['Đặc tính', d.features],
+                ['Mã vạch', d.barcode]].map(([k, v]) => <tr key={k}><th>{k}</th><td>{v || 'Đang cập nhật'}</td></tr>)}
+            </tbody>
+          </table>
+          <div className="assure">
+            <p><Icon name="refresh" /> Đổi trả miễn phí 30 ngày</p>
+            <p><Icon name="shield" /> Cam kết 100% chính hãng</p>
+            <small>Chính sách minh họa.</small>
+          </div>
+        </aside>
+      </div>
+
+      <Reviews d={d} onChange={() => api('/api/products/' + id + qs({ storeId })).then(setD)} />
+
+      {d.related.length > 0 && (
+        <section className="block">
+          <header><h2>SẢN PHẨM LIÊN QUAN</h2></header>
+          <ProductGrid items={d.related.slice(0, 5)} />
+        </section>
+      )}
+      <Recent currentId={p.id} />
+
+      {sticky && (
+        <div className="buybar">
+          <div className="wrap">
+            <span className="thumb"><ProductArt p={p} /></span>
+            <div className="buybar-name"><b>{p.brand} {p.name} {p.volumeLabel}</b><Price p={p} /></div>
+            {qtyBox}
+            <button className="btn orange" disabled={out} onClick={() => quickAdd(p, qty)}>THÊM VÀO GIỎ</button>
+            <button className="btn red" disabled={out} onClick={buyNow}>MUA NGAY</button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function BoughtTogether({ main, others }) {
+  const { addMany, toast } = useApp()
+  const all = [main, ...others.slice(0, 1)]
+  const [off, setOff] = useState([])
+  const chosen = all.filter((x) => !off.includes(x.id))
+  const total = chosen.reduce((s, x) => s + x.price, 0)
 
   async function add() {
     try {
-      await addToCart(p.id, 1)
-      toast('Đã thêm vào giỏ')
-      nav('/cart')
+      await addMany(chosen.map((x) => x.id))
+      toast(`Đã thêm ${chosen.length} sản phẩm vào giỏ`)
     } catch (e) { toast(e.message) }
   }
 
   return (
-    <>
-      <div className="crumb">Chăm sóc da / {p.brand} / {p.volumeLabel}</div>
-      <div className="pair">
-        <div className="pdp"><ProductArt p={p} /></div>
-        <section className="box">
-          <span className="eyebrow">{p.brand}</span>
-          <h1 className="title" style={{ fontSize: 38 }}>{p.name}</h1>
-          <p>{p.productType} · {p.volumeLabel} · <span className="small">SKU {p.sku}</span></p>
-          <span className="price">{money(p.price)}</span> <span className="small">Giá mua online</span>
-          <p className="chips">
-            {p.skinTypes.map((s) => <span key={s.code} className="tag">Da {s.name.toLowerCase()}</span>)}
-            {p.concerns.map((c) => <span key={c.code} className="tag">{c.name}</span>)}
-          </p>
-          <div className="rule" />
-          {/* Tồn kho theo ĐÚNG SKU + cửa hàng đã chọn, đặt ngay cạnh nút mua */}
-          <b>Nhận tại {store?.name}</b>{' '}
-          {p.stock && <span className={'stock ' + p.stock.level}>{p.stock.label}</span>}
-          <p>{inStock
-            ? 'Có hàng · Chờ thông báo sẵn sàng trước khi ghé.'
-            : 'Tạm hết tại điểm này. Bạn có thể đổi điểm nhận hoặc giao tận nơi.'}</p>
-          <button className="textbtn" onClick={() => nav(`/stores?from=product&productId=${p.id}`)}>
-            Kiểm tra cửa hàng khác
-          </button>
-          <div className="rule" />
-          <div className="bottomaction"><button className="primary" onClick={add}>Thêm vào giỏ →</button></div>
-        </section>
-      </div>
-
-      <div className="pair" style={{ marginTop: 19 }}>
-        <div>
-          <div className="box"><h3>Công dụng</h3><p>{d.description}</p></div>
-          <div className="box"><h3>Thành phần nổi bật</h3><p>{d.keyIngredients}</p></div>
-          <div className="box"><h3>Hướng dẫn sử dụng</h3><p>{d.usageGuide}</p>
-            <p className="small">Gợi ý nhịp dùng: {d.defaultDoseMl} ml/lần · {d.defaultTimesPerDay} lần/ngày.{' '}
-              <button className="textbtn" onClick={() => nav('/refill?productId=' + p.id)}>Ước tính ngày mua lại</button></p>
+    <section className="together">
+      <h3>Thường mua cùng nhau</h3>
+      <div className="together-body">
+        {all.map((x, i) => (
+          <div key={x.id} className="together-item">
+            {i > 0 && <span className="plus">+</span>}
+            <label>
+              <input type="checkbox" checked={!off.includes(x.id)}
+                onChange={() => setOff((o) => (o.includes(x.id) ? o.filter((v) => v !== x.id) : [...o, x.id]))} />
+              <span className="thumb lg"><ProductArt p={x} /></span>
+              <span><Link to={'/products/' + x.id}>{x.brand} {x.name} {x.volumeLabel}</Link><b className="price">{money(x.price)}</b></span>
+            </label>
           </div>
-        </div>
-        <div className="box">
-          <h3>Phù hợp với</h3>
-          <ul className="list-plain">
-            <li>Loại da: {p.skinTypes.map((s) => s.name).join(', ')}</li>
-            <li>Vấn đề da: {p.concerns.map((c) => c.name).join(', ')}</li>
-          </ul>
-          <p className="small">Thông tin theo nhãn sản phẩm (dữ liệu mẫu). Kích ứng nặng hoặc dị ứng: hỏi dược sĩ tại cửa hàng.</p>
-          <button className="secondary" onClick={() => nav('/advice')}>Hỏi trợ lý: có hợp da tôi không?</button>
+        ))}
+        <div className="together-total">
+          <p>Tổng {chosen.length} món: <b className="price">{money(total)}</b></p>
+          <button className="btn orange block" disabled={!chosen.length} onClick={add}><Icon name="cart" size={16} /> Thêm sản phẩm đã chọn vào giỏ</button>
         </div>
       </div>
+    </section>
+  )
+}
 
-      {d.related.length > 0 && (
-        <>
-          <div className="cap"><h2>Sản phẩm cùng nhóm</h2></div>
-          <div className="grid">{d.related.map((r) => <ProductCard key={r.id} p={r} />)}</div>
-        </>
-      )}
-    </>
+function Reviews({ d, onChange }) {
+  const { customer, requireLogin, toast } = useApp()
+  const p = d.product
+  const [filter, setFilter] = useState(null)
+  const [list, setList] = useState([])
+  const [form, setForm] = useState({ rating: 5, content: '' })
+
+  useEffect(() => { api(`/api/products/${p.id}/reviews` + qs({ rating: filter })).then(setList).catch(() => setList([])) }, [p.id, filter])
+
+  function submit(e) {
+    e.preventDefault()
+    requireLogin(async () => {
+      try {
+        await api(`/api/products/${p.id}/reviews`, { method: 'POST', body: form })
+        setForm({ rating: 5, content: '' }); setFilter(null)
+        setList(await api(`/api/products/${p.id}/reviews`))
+        onChange()
+        toast('Cảm ơn bạn đã đánh giá')
+      } catch (err) { toast(err.message) }
+    })
+  }
+
+  return (
+    <section className="block reviews" id="tab-reviews">
+      <header><h2>Đánh giá sản phẩm</h2></header>
+      <div className="review-summary">
+        <div className="score"><b>{p.ratingCount ? p.rating : '–'}</b><Stars value={p.rating} /><small>{p.ratingCount} đánh giá</small></div>
+        <div className="review-filters">
+          <button className={'chip' + (filter === null ? ' on' : '')} onClick={() => setFilter(null)}>Tất cả</button>
+          {[5, 4, 3, 2, 1].map((n) => (
+            <button key={n} className={'chip' + (filter === n ? ' on' : '')} onClick={() => setFilter(n)}>{n} sao ({d.ratingCounts[n - 1]})</button>
+          ))}
+        </div>
+      </div>
+      {list.length === 0 && <p className="muted">Chưa có đánh giá{filter ? ` ${filter} sao` : ''}.</p>}
+      {list.map((r) => (
+        <article key={r.id} className="review">
+          <b>{r.author}</b> <Stars value={r.rating} /> <small>{fmtDate(r.createdAt)}</small>
+          {r.content && <p>{r.content}</p>}
+        </article>
+      ))}
+      <form className="review-form" onSubmit={submit}>
+        <b>Viết đánh giá</b>
+        <label>Số sao{' '}
+          <select value={form.rating} onChange={(e) => setForm({ ...form, rating: Number(e.target.value) })}>
+            {[5, 4, 3, 2, 1].map((n) => <option key={n} value={n}>{n} sao</option>)}
+          </select>
+        </label>
+        <textarea rows={3} maxLength={1000} placeholder="Chia sẻ cảm nhận của bạn" aria-label="Nội dung đánh giá"
+          value={form.content} onChange={(e) => setForm({ ...form, content: e.target.value })} />
+        <button className="btn orange">{customer ? 'Gửi đánh giá' : 'Đăng nhập để gửi đánh giá'}</button>
+      </form>
+    </section>
+  )
+}
+
+function Recent({ currentId }) {
+  const { storeId } = useApp()
+  const [items, setItems] = useState([])
+  useEffect(() => {
+    const ids = readList('gdn_viewed').filter((x) => x !== currentId).slice(0, 5)
+    Promise.all(ids.map((i) => api('/api/products/' + i + qs({ storeId })).then((r) => r.product).catch(() => null)))
+      .then((r) => setItems(r.filter(Boolean)))
+  }, [currentId, storeId])
+  if (!items.length) return null
+  return (
+    <section className="block">
+      <header><h2>SẢN PHẨM ĐÃ XEM</h2></header>
+      <ProductGrid items={items} />
+    </section>
   )
 }

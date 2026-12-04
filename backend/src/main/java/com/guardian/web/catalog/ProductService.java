@@ -5,7 +5,7 @@ import com.guardian.web.common.ApiException;
 import com.guardian.web.common.TextUtils;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Sort;
-import org.springframework.data.jpa.domain.Specification;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,39 +20,7 @@ public class ProductService {
     private final ProductRepository productRepo;
     private final InventoryRepository inventoryRepo;
     private final StoreRepository storeRepo;
-
-    public record SearchQuery(String q, List<String> skin, List<String> concern, String category,
-                              List<String> brand, Integer minPrice, Integer maxPrice,
-                              Long storeId, boolean inStockOnly, String sort) {}
-
-    public SearchResult search(SearchQuery query) {
-        Specification<Product> spec = ProductSpecs.active();
-
-        List<String> terms = TextUtils.terms(query.q());
-        if (!terms.isEmpty()) spec = spec.and(ProductSpecs.keywords(terms));
-        if (notEmpty(query.skin())) spec = spec.and(ProductSpecs.skinTypeIn(query.skin()));
-        if (notEmpty(query.concern())) spec = spec.and(ProductSpecs.concernIn(query.concern()));
-        if (notEmpty(query.brand())) spec = spec.and(ProductSpecs.brandIn(query.brand()));
-        if (query.category() != null && !query.category().isBlank()) {
-            spec = spec.and(ProductSpecs.category(parseCategory(query.category())));
-        }
-        if (query.minPrice() != null || query.maxPrice() != null) {
-            spec = spec.and(ProductSpecs.priceBetween(query.minPrice(), query.maxPrice()));
-        }
-        if (query.inStockOnly() && query.storeId() != null) {
-            spec = spec.and(ProductSpecs.inStockAt(query.storeId()));
-        }
-
-        Sort sort = switch (query.sort() == null ? "" : query.sort()) {
-            case "price_asc" -> Sort.by("price").ascending();
-            case "price_desc" -> Sort.by("price").descending();
-            default -> Sort.by("id").ascending();
-        };
-
-        List<Product> products = productRepo.findAll(spec, sort);
-        List<ProductCard> cards = toCards(products, query.storeId());
-        return new SearchResult(cards.size(), cards);
-    }
+    private final CatalogExtras extras;
 
     public ProductDetail detail(Long id, Long storeId) {
         Product p = productRepo.findById(id).orElseThrow(() -> ApiException.notFound("Sản phẩm"));
@@ -62,47 +30,104 @@ public class ProductService {
     /** Quét mã vạch trên app -> mở đúng trang sản phẩm. */
     public ProductDetail byBarcode(String barcode, Long storeId) {
         Product p = productRepo.findByBarcode(barcode)
-                .orElseThrow(() -> new ApiException(org.springframework.http.HttpStatus.NOT_FOUND,
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND,
                         "BARCODE_NOT_FOUND", "Không tìm thấy sản phẩm cho mã vạch này. Bạn có thể tìm thủ công."));
         return buildDetail(p, storeId);
     }
 
-    /** Tình trạng hàng của 1 sản phẩm tại tất cả cửa hàng. */
-    public List<StockInfo> availability(Long productId) {
+    /** Tình trạng hàng của 1 sản phẩm tại tất cả cửa hàng; có toạ độ thì xếp theo gần nhất. */
+    public List<StockInfo> availability(Long productId, Double lat, Double lng) {
         if (!productRepo.existsById(productId)) throw ApiException.notFound("Sản phẩm");
         Map<Long, Integer> qtyByStore = inventoryRepo.findByProduct(productId).stream()
                 .collect(Collectors.toMap(i -> i.getStore().getId(), Inventory::getQuantity));
-        return storeRepo.findAll(Sort.by("id")).stream()
-                .map(s -> CatalogMapper.stock(s, qtyByStore.getOrDefault(s.getId(), 0)))
+        List<StockInfo> list = storeRepo.findAll(Sort.by("id")).stream()
+                .map(s -> CatalogMapper.stock(s, qtyByStore.getOrDefault(s.getId(), 0), lat, lng))
+                .collect(Collectors.toList());
+        if (lat != null && lng != null) {
+            list.sort(Comparator.comparing(StockInfo::distanceKm, Comparator.nullsLast(Comparator.naturalOrder())));
+        }
+        return list;
+    }
+
+    /**
+     * "Lựa chọn cho bạn": dựa trên sản phẩm vừa xem, từ khóa tìm gần đây và lịch sử mua (nếu đăng nhập).
+     * Chưa có tín hiệu nào -> trả sản phẩm phổ biến và personalized = false.
+     */
+    public Recommended recommended(List<Long> viewed, String q, Long customerId, Long storeId, int limit) {
+        List<Product> all = productRepo.findByActiveTrue();
+        Set<Long> seen = new LinkedHashSet<>(viewed == null ? List.of() : viewed);
+        if (customerId != null) seen.addAll(extras.purchasedProductIds(customerId));
+        List<Product> history = all.stream().filter(p -> seen.contains(p.getId())).toList();
+        List<String> terms = TextUtils.terms(q);
+        boolean personalized = !history.isEmpty() || !terms.isEmpty();
+
+        List<Product> ranked = all.stream()
+                .filter(p -> !seen.contains(p.getId()))
+                .sorted(Comparator.<Product>comparingDouble(p -> -affinity(p, history, terms))
+                        .thenComparing(Comparator.comparingInt(Product::getPopularity).reversed()))
+                .limit(Math.max(1, Math.min(limit, 20)))
                 .toList();
+        return new Recommended(personalized, toCards(ranked, storeId));
+    }
+
+    private static double affinity(Product p, List<Product> history, List<String> terms) {
+        double score = 0;
+        for (Product h : history) {
+            if (h.getCategory() == p.getCategory()) score += 2;
+            if (h.getCategory().getDepartment() == p.getCategory().getDepartment()) score += 1;
+            if (h.getBrand().equals(p.getBrand())) score += 2;
+            score += h.getConcerns().stream().filter(c -> p.hasConcern(c.getCode())).count();
+        }
+        score += 4 * terms.stream().filter(t -> p.getSearchText().contains(t)).count();
+        return score;
     }
 
     // ----------------------------------------------------------------
 
     private ProductDetail buildDetail(Product p, Long storeId) {
-        List<Product> relatedProducts = productRepo
-                .findByCategoryAndActiveTrueAndIdNot(p.getCategory(), p.getId())
-                .stream().limit(3).toList();
+        List<Product> related = productRepo
+                .findByCategoryAndActiveTrueAndIdNot(p.getCategory(), p.getId()).stream()
+                .sorted(Comparator.<Product, Boolean>comparing(x -> !x.getBrand().equals(p.getBrand()))
+                        .thenComparing(Comparator.comparingInt(Product::getPopularity).reversed()))
+                .limit(10)
+                .toList();
+        List<Product> variants = p.getVariantGroup() == null ? List.of()
+                : productRepo.findByVariantGroupAndActiveTrueOrderByVolumeMl(p.getVariantGroup());
+        List<Product> pairs = productRepo.findAllById(extras.pairIds(p.getId())).stream().limit(2).toList();
+
         ProductCard card = toCards(List.of(p), storeId).get(0);
-        return new ProductDetail(card, p.getBarcode(), p.getDescription(), p.getKeyIngredients(),
-                p.getUsageGuide(), p.getDefaultDoseMl(), p.getDefaultTimesPerDay(),
-                toCards(relatedProducts, storeId));
+        List<String> benefits = p.getBenefits() != null
+                ? Arrays.stream(p.getBenefits().split("\n")).filter(s -> !s.isBlank()).toList()
+                : p.getConcerns().stream().map(c -> "Hỗ trợ: " + c.getName()).toList();
+        return new ProductDetail(card, p.getBarcode(), p.getDescription(), benefits,
+                p.getKeyIngredients(), extras.ingredients(p.getKeyIngredients()), p.getUsageGuide(),
+                p.getDefaultDoseMl(), p.getDefaultTimesPerDay(),
+                p.getOrigin(), p.getMadeIn(), p.getShelfLife(), p.getFeatures(),
+                toCards(variants, storeId), extras.promotions(p.getId()), toCards(pairs, storeId),
+                extras.ratingCounts(p.getId()), toCards(related, storeId));
     }
 
-    /** Map danh sách sản phẩm sang card, kèm tồn kho tại cửa hàng đang chọn (nếu có). */
+    /** Map danh sách sản phẩm sang card, kèm đánh giá, quà tặng và tồn kho tại cửa hàng đang chọn (nếu có). */
     public List<ProductCard> toCards(List<Product> products, Long storeId) {
         if (products.isEmpty()) return List.of();
-        if (storeId == null) {
-            return products.stream().map(p -> CatalogMapper.toCard(p, null)).toList();
+        Map<Long, CatalogExtras.Rating> ratings = extras.ratings();
+        Set<Long> gifts = extras.giftProductIds();
+        Store store = null;
+        Map<Long, Integer> qty = Map.of();
+        if (storeId != null) {
+            store = storeRepo.findById(storeId).orElseThrow(() -> ApiException.notFound("Cửa hàng"));
+            Set<Long> ids = products.stream().map(Product::getId).collect(Collectors.toSet());
+            qty = inventoryRepo.findByProducts(ids).stream()
+                    .filter(i -> i.getStore().getId().equals(storeId))
+                    .collect(Collectors.toMap(i -> i.getProduct().getId(), Inventory::getQuantity));
         }
-        Store store = storeRepo.findById(storeId).orElseThrow(() -> ApiException.notFound("Cửa hàng"));
-        Set<Long> ids = products.stream().map(Product::getId).collect(Collectors.toSet());
-        Map<Long, Integer> qty = inventoryRepo.findByProducts(ids).stream()
-                .filter(i -> i.getStore().getId().equals(storeId))
-                .collect(Collectors.toMap(i -> i.getProduct().getId(), Inventory::getQuantity));
-        return products.stream()
-                .map(p -> CatalogMapper.toCard(p, CatalogMapper.stock(store, qty.getOrDefault(p.getId(), 0))))
-                .toList();
+        Store s = store;
+        Map<Long, Integer> q = qty;
+        return products.stream().map(p -> {
+            CatalogExtras.Rating r = ratings.getOrDefault(p.getId(), CatalogExtras.Rating.NONE);
+            StockInfo stock = s == null ? null : CatalogMapper.stock(s, q.getOrDefault(p.getId(), 0));
+            return CatalogMapper.toCard(p, stock, r.average(), r.count(), gifts.contains(p.getId()));
+        }).toList();
     }
 
     public static ProductCategory parseCategory(String value) {
@@ -111,9 +136,5 @@ public class ProductService {
         } catch (IllegalArgumentException e) {
             throw ApiException.badRequest("INVALID_CATEGORY", "Danh mục không hợp lệ: " + value);
         }
-    }
-
-    private static boolean notEmpty(List<String> l) {
-        return l != null && !l.isEmpty();
     }
 }

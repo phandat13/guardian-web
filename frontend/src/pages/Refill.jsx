@@ -57,43 +57,43 @@ export default function Refill() {
   const set = (k) => (e) => setInput({ ...input, [k]: Number(e.target.value) })
 
   return (
-    <>
-      <div className="crumb">Sau mua / Lịch nhắc</div>
-      <h1 className="title">Khi nào cần mua lại?</h1>
-      <div className="pair">
-        <div className="box">
-          <label>Sản phẩm
-            <select className="entry" value={productId ?? ''} onChange={(e) => setProductId(Number(e.target.value))}>
+    <div className="wrap">
+      <div className="crumbs">Sau mua / Lịch nhắc</div>
+      <h1 className="page-title">Khi nào cần mua lại?</h1>
+      <div className="two-col">
+        <div className="card">
+          <label className="field">Sản phẩm
+            <select value={productId ?? ''} onChange={(e) => setProductId(Number(e.target.value))}>
               {products.map((p) => <option key={p.id} value={p.id}>{p.brand} {p.name} · {p.volumeLabel}</option>)}
             </select>
           </label>
           <br />
-          <div className="fields">
-            <label>Lượng dùng ước tính (ml/lần)
+          <div className="field-row">
+            <label className="field">Lượng dùng ước tính (ml/lần)
               <select value={input.doseMl} onChange={set('doseMl')}>
                 {[0.5, 0.8, 1, 1.2, 1.5, 2, 3, 4].map((v) => <option key={v} value={v}>{v}</option>)}
               </select>
             </label>
-            <label>Số lần dùng mỗi ngày
+            <label className="field">Số lần dùng mỗi ngày
               <select value={input.timesPerDay} onChange={set('timesPerDay')}>
                 {[1, 2, 3].map((v) => <option key={v}>{v}</option>)}
               </select>
             </label>
           </div>
           <br />
-          <label>Nhắc trước khi hết
+          <label className="field">Nhắc trước khi hết
             <select value={input.leadDays} onChange={set('leadDays')}>
               {[1, 3, 7].map((v) => <option key={v} value={v}>{v} ngày</option>)}
             </select>
           </label>
         </div>
-        <div className="box">
+        <div className="card">
           {est ? (
             <>
               <h2>Khoảng {est.daysOfUse} ngày sử dụng</h2>
               <p>{est.product.name} · {est.volumeMl} ml. Ước tính từ hôm nay, dự kiến hết khoảng <b>{fmtDate(est.runOutOn)}</b>.<br />
                 Ngày nhắc dự kiến <b>{fmtDate(est.remindOn)}</b>.</p>
-              <button className="primary" onClick={enable}>Bật lịch nhắc</button>
+              <button className="btn orange" onClick={enable}>Bật lịch nhắc</button>
               <p className="small">{est.note} Bạn có thể sửa nhịp dùng hoặc tắt bất cứ lúc nào.</p>
             </>
           ) : <p className="loading">Đang tính…</p>}
@@ -101,7 +101,7 @@ export default function Refill() {
       </div>
 
       {customer && reminders.length > 0 && (
-        <div className="box" style={{ marginTop: 19 }}>
+        <div className="card" style={{ marginTop: 19 }}>
           <h2>Lịch nhắc của bạn</h2>
           {reminders.map((r) => (
             <div className="step" key={r.id}>
@@ -115,6 +115,6 @@ export default function Refill() {
           ))}
         </div>
       )}
-    </>
+    </div>
   )
 }

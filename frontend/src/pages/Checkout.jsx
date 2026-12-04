@@ -1,93 +1,223 @@
 import { useEffect, useState } from 'react'
-import { Navigate, useNavigate } from 'react-router-dom'
-import { api, money } from '../api/client'
+import { Link, useNavigate } from 'react-router-dom'
+import { api, locate, money, qs } from '../api/client'
+import Icon from '../components/Icon'
+import { BootGate, Overlays } from '../components/Layout'
+import Logo from '../components/Logo'
+import OrderSummary from '../components/OrderSummary'
 import PaymentPicker, { channelLabel } from '../components/PaymentPicker'
+import ProductArt from '../components/ProductArt'
 import { useApp } from '../context/AppContext'
-import ReceiveOptions from '../components/ReceiveOptions'
-import CartTotals from '../components/CartTotals'
 
 export default function Checkout() {
-  const { cart, customer, requireLogin, refreshCart } = useApp()
+  return (
+    <div className="checkout-page">
+      <header className="checkout-head"><div className="wrap"><Link to="/" aria-label="Trang chủ"><Logo /></Link><BackToCart /></div></header>
+      <main className="wrap"><BootGate><Form /></BootGate></main>
+      <p className="tiny center">Retail Project · Prototype · thanh toán và đơn hàng đều là mô phỏng</p>
+      <Overlays />
+    </div>
+  )
+}
+
+function BackToCart() {
+  const { cart } = useApp()
+  return (
+    <Link to="/cart" className="back-cart">
+      <Icon name="left" size={16} /> <span>Quay lại giỏ hàng</span>
+      <em><Icon name="bag" size={14} /> {cart?.itemCount ?? 0}</em>
+    </Link>
+  )
+}
+
+function Form() {
+  const { cart, customer, requireLogin, setDelivery, setStoreId, clearStore, storeId, resetCart, toast } = useApp()
   const nav = useNavigate()
-  const pickup = cart?.deliveryMode === 'PICKUP'
-  const [form, setForm] = useState({ recipientName: '', phone: '', address: '', paymentMethod: 'PAY_AT_STORE' })
-  const [channel, setChannel] = useState(null) // kênh online giả lập: MOMO / ZALOPAY / VNPAY / CARD
+  const [step, setStep] = useState(1)
+  const [info, setInfo] = useState({ recipientName: '', phone: '', email: '', address: '', pickupPersonName: '', pickupPersonPhone: '' })
+  const [proxy, setProxy] = useState(false)
+  const [pay, setPay] = useState({ method: null, channel: null })
+  const [stores, setStores] = useState([])
+  const [pos, setPos] = useState(null)
   const [errors, setErrors] = useState({})
-  const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
-    if (customer) setForm((f) => ({ ...f, phone: f.phone || customer.phone, recipientName: f.recipientName || customer.fullName || '' }))
+    if (!customer) return
+    setInfo((i) => ({ ...i, recipientName: i.recipientName || customer.fullName || '', phone: i.phone || customer.phone || '', email: i.email || customer.email || '' }))
   }, [customer])
 
-  // Đổi cách nhận -> đổi phương thức thanh toán mặc định cho hợp lệ
+  const cartKey = cart ? cart.id + ':' + cart.items.map((i) => i.productId + 'x' + i.quantity).join(',') : ''
   useEffect(() => {
-    setForm((f) => ({ ...f, paymentMethod: pickup ? 'PAY_AT_STORE' : 'COD' }))
-  }, [pickup])
+    if (!cart?.items.length) return
+    api(`/api/carts/${cart.id}/stores` + qs(pos || {})).then(setStores).catch(() => setStores([]))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cartKey, pos])
 
   if (!cart) return <p className="loading">Đang tải…</p>
-  if (!cart.items.length) return <Navigate to="/cart" replace />
+  if (!cart.items.length) return <div className="empty"><h2>Giỏ hàng đang trống</h2><Link to="/search" className="btn orange">Mua sắm</Link></div>
 
-  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value })
+  const pickup = cart.deliveryMode === 'PICKUP'
+  const method = pay.method && !(pickup && pay.method === 'COD') && !(!pickup && pay.method === 'PAY_AT_STORE')
+    ? pay.method : pickup ? 'PAY_AT_STORE' : 'COD'
+  // Cửa hàng chỉ tính là "đã chọn" khi khách tự chọn
+  const chosenStore = storeId && stores.find((s) => s.store.id === storeId)
+  const set = (k) => (e) => {
+    setInfo({ ...info, [k]: e.target.value })
+    setErrors(({ [k]: _fixed, ...rest }) => rest)
+  }
+
+  function validate() {
+    const e = {}
+    if (!info.recipientName.trim()) e.recipientName = 'Vui lòng nhập họ tên'
+    if (!/^0\d{9}$/.test(info.phone)) e.phone = 'Số điện thoại gồm 10 số, bắt đầu bằng 0'
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(info.email)) e.email = 'Vui lòng nhập email hợp lệ'
+    if (!pickup && !info.address.trim()) e.address = 'Vui lòng nhập địa chỉ giao hàng'
+    if (pickup && !chosenStore) e.store = 'Vui lòng chọn cửa hàng nhận'
+    else if (pickup && !chosenStore.canFulfill) e.store = 'Cửa hàng này thiếu hàng, vui lòng chọn cửa hàng khác hoặc giao tận nơi'
+    if (proxy && info.pickupPersonPhone && !/^0\d{9}$/.test(info.pickupPersonPhone)) e.pickupPersonPhone = 'Số điện thoại chưa đúng'
+    setErrors(e)
+    return Object.keys(e).length === 0
+  }
 
   async function submit() {
-    setBusy(true); setErrors({}); setError(null)
+    if (!validate()) return setStep(1)
+    setBusy(true)
     try {
-      const order = await api('/api/orders', { method: 'POST', body: { cartId: cart.id, ...form } })
-      localStorage.setItem('gdn_last_order', JSON.stringify({ code: order.code, phone: form.phone }))
-      if (channel) localStorage.setItem('gdn_pay_' + order.code, channel)
-      nav(`/orders/${order.code}?phone=${form.phone}`)
-      refreshCart() // giỏ đã được làm trống ở server
+      const order = await api('/api/orders', {
+        method: 'POST',
+        body: {
+          cartId: cart.id, recipientName: info.recipientName, phone: info.phone, email: info.email,
+          address: pickup ? null : info.address, paymentMethod: method,
+          pickupPersonName: pickup && proxy ? info.pickupPersonName : null,
+          pickupPersonPhone: pickup && proxy ? info.pickupPersonPhone : null,
+        },
+      })
+      localStorage.setItem('gdn_last_order', JSON.stringify({ code: order.code, phone: info.phone }))
+      await resetCart()
+      toast(pay.channel && method === 'ONLINE_MOCK' ? `Đã thanh toán mô phỏng qua ${channelLabel(pay.channel)}` : 'Đặt hàng thành công')
+      nav(`/orders/${order.code}?phone=${info.phone}`)
     } catch (e) {
-      setErrors(e.fields || {})
-      setError(e.message)
-      await refreshCart()
+      if (e.fields) { setErrors(e.fields); setStep(1) }
+      toast(e.message)
     } finally { setBusy(false) }
   }
 
+  const field = (k, label, props = {}) => (
+    <label className="field">
+      <span>{label}</span>
+      <input value={info[k]} onChange={set(k)} aria-invalid={!!errors[k]} {...props} />
+      {errors[k] && <small className="err">{errors[k]}</small>}
+    </label>
+  )
+
   return (
     <>
-      <div className="crumb">Giỏ hàng / Thanh toán</div>
-      <h1 className="title">Xác nhận đơn</h1>
-      <div className="pair">
-        <div className="box">
-          <h2>1. Hình thức nhận</h2>
-          <ReceiveOptions from="checkout" />
-          <div className="rule" />
+      <ol className="co-steps">
+        <li className={step === 1 ? 'on' : 'done'}><button onClick={() => setStep(1)}><span>1</span> Thông tin giao hàng</button></li>
+        <li className={step === 2 ? 'on' : ''}><button onClick={() => validate() && setStep(2)}><span>2</span> Thanh toán</button></li>
+      </ol>
 
-          <h2>2. Người nhận</h2>
+      <div className="two-col">
+        <div>
           {!customer && (
-            <p className="small">Không bắt buộc đăng nhập. <button className="textbtn" onClick={() => requireLogin()}>Gắn Hội Cam (tùy chọn)</button> để dùng ưu đãi thành viên.</p>
+            <div className="member-box">
+              <Icon name="user" />
+              <span>Đăng ký <b>Hội Cam</b> bằng OTP để nhận giá và voucher thành viên – chỉ xác thực một lần, giỏ hàng được giữ nguyên.
+                {cart.memberSaving > 0 && <> Tiết kiệm thêm <b>{money(cart.memberSaving)}</b>.</>}</span>
+              <button className="textbtn" onClick={() => requireLogin()}>Xác thực ngay</button>
+            </div>
           )}
-          <div className="fields">
-            <label>Họ tên<input value={form.recipientName} onChange={set('recipientName')} />
-              {errors.recipientName && <span className="err">{errors.recipientName}</span>}</label>
-            <label>Số điện thoại<input inputMode="numeric" value={form.phone} onChange={set('phone')} />
-              {errors.phone && <span className="err">{errors.phone}</span>}</label>
-          </div>
-          {!pickup && (
-            <label style={{ marginTop: 12 }}>Địa chỉ giao hàng<input value={form.address} onChange={set('address')} /></label>
-          )}
-          <p className="small">{pickup ? 'Cửa hàng sẽ báo khi hàng sẵn sàng. Chỉ đến khi nhận được thông báo.' : 'Giao tiêu chuẩn 2–3 ngày.'}</p>
-          <div className="rule" />
 
-          <h2>3. Thanh toán</h2>
-          <PaymentPicker mode={cart.deliveryMode} value={form.paymentMethod} channel={channel} total={money(cart.total)}
-            onChange={(v, c) => { setForm({ ...form, paymentMethod: v }); setChannel(c) }} />
+          {step === 1 ? (
+            <div className="card">
+              <h3>Hình thức nhận hàng</h3>
+              <div className="radio-cards">
+                {[['PICKUP', 'store', 'Nhận tại cửa hàng', 'Miễn phí · sẵn sàng trong 2 giờ'], ['DELIVERY', 'truck', 'Giao tận nơi', 'Giao đến địa chỉ của bạn']].map(([m, icon, title, sub]) => (
+                  <label key={m} className={cart.deliveryMode === m ? 'on' : ''}>
+                    <input type="radio" name="mode" checked={cart.deliveryMode === m} onChange={() => setDelivery(m).catch((e) => toast(e.message))} />
+                    <Icon name={icon} size={24} /><span><b>{title}</b><small>{sub}</small></span>
+                  </label>
+                ))}
+              </div>
+
+              {pickup && (
+                <>
+                  <div className="row-between">
+                    <h3>Chọn cửa hàng nhận</h3>
+                    <button className="textbtn" onClick={async () => { try { setPos(await locate()) } catch (e) { toast(e.message) } }}>
+                      <Icon name="pin" size={14} /> Sử dụng vị trí hiện tại
+                    </button>
+                  </div>
+                  <div className="pick-list">
+                    {stores.map((s) => (
+                      <label key={s.store.id} className={storeId === s.store.id ? 'on' : ''}>
+                        <input type="radio" name="store" checked={storeId === s.store.id} disabled={!s.canFulfill}
+                          onChange={() => setStoreId(s.store.id).catch((e) => toast(e.message))} />
+                        <span>
+                          <b>Guardian {s.store.name}</b>
+                          <small>{s.store.address}{s.store.distanceKm != null && ` · ${s.store.distanceKm} km`}</small>
+                          {!s.canFulfill && <small className="err">Thiếu: {s.missingItems.join(', ')}</small>}
+                        </span>
+                        <span className={'stock ' + s.level}>{s.label}</span>
+                        {storeId === s.store.id && (
+                          <button type="button" className="textbtn" onClick={(e) => { e.preventDefault(); clearStore().catch((err) => toast(err.message)) }}>Bỏ chọn</button>
+                        )}
+                      </label>
+                    ))}
+                  </div>
+                  {errors.store && <p className="err">{errors.store}</p>}
+                  <p className="note">Đơn được chuẩn bị trong khoảng 2 giờ. Vui lòng chỉ đến khi trạng thái là “Sẵn sàng nhận”.</p>
+                </>
+              )}
+
+              <h3>Thông tin người nhận</h3>
+              {field('recipientName', 'Họ tên *', { autoComplete: 'name' })}
+              <div className="field-row">
+                {field('phone', 'Số điện thoại *', { inputMode: 'numeric', maxLength: 10, autoComplete: 'tel' })}
+                {field('email', 'Email *', { type: 'email', autoComplete: 'email' })}
+              </div>
+              {!pickup && field('address', 'Địa chỉ giao hàng *', { autoComplete: 'street-address' })}
+              {pickup && (
+                <>
+                  <label className="opt-line"><input type="checkbox" checked={proxy} onChange={(e) => setProxy(e.target.checked)} /> Nhờ người khác nhận hộ (đọc mã nhận hàng tại quầy)</label>
+                  {proxy && (
+                    <div className="field-row">
+                      {field('pickupPersonName', 'Tên người nhận hộ')}
+                      {field('pickupPersonPhone', 'SĐT người nhận hộ', { inputMode: 'numeric', maxLength: 10 })}
+                    </div>
+                  )}
+                </>
+              )}
+              <button className="btn orange block big" onClick={() => validate() && setStep(2)}>Tiếp tục đến thanh toán</button>
+            </div>
+          ) : (
+            <div className="card">
+              <h3>Phương thức thanh toán</h3>
+              <PaymentPicker mode={cart.deliveryMode} value={method} channel={pay.channel} total={money(cart.total)}
+                onChange={(m, channel) => setPay({ method: m, channel })} />
+              <button className="btn orange block big" disabled={busy} onClick={submit}>{busy ? 'Đang đặt hàng…' : 'Đặt hàng'}</button>
+              <button className="textbtn" onClick={() => setStep(1)}>Quay lại thông tin giao hàng</button>
+            </div>
+          )}
         </div>
 
-        <div className="box sticky">
-          <h2>Đơn của bạn</h2>
-          {cart.items.map((i) => (
-            <div className="line" key={i.productId}><small>{i.quantity} × {i.name}</small></div>
-          ))}
-          <div className="rule" />
-          <CartTotals cart={cart} />
-          <div className="rule" />
-          {error && <p className="message">{error}</p>}
-          {cart.canCheckout
-            ? <button className="primary" disabled={busy} onClick={submit}>{busy ? 'Đang xử lý…' : form.paymentMethod === 'ONLINE_MOCK' ? `Thanh toán ${money(cart.total)} qua ${channelLabel(channel)}` : 'Xác nhận đặt hàng'}</button>
-            : <p className="message">{cart.blockingReason}</p>}
+        <div>
+          <div className="card co-items">
+            <h3>Giỏ hàng ({cart.itemCount})</h3>
+            {cart.items.map((l) => (
+              <div key={l.productId} className="line compact">
+                <span className="thumb"><ProductArt p={l} /></span>
+                <div className="line-info">
+                  <span>{l.brand} {l.name} {l.volumeLabel}</span>
+                  <small>SL: {l.quantity}</small>
+                  {l.gifts.map((g) => <small key={g} className="gift-line"><Icon name="gift" size={12} /> {g} (0đ)</small>)}
+                </div>
+                <b>{money(l.lineTotal)}</b>
+              </div>
+            ))}
+          </div>
+          <OrderSummary />
         </div>
       </div>
     </>

@@ -1,5 +1,7 @@
 package com.guardian.web.order;
 
+import org.springframework.beans.factory.annotation.Value;
+import com.guardian.web.common.ApiException;
 import com.guardian.web.auth.CurrentCustomer;
 import com.guardian.web.auth.Customer;
 import com.guardian.web.order.OrderDtos.*;
@@ -16,6 +18,10 @@ import java.util.List;
 public class OrderController {
 
     private final OrderService orderService;
+
+    /** Bật các nút mô phỏng nhân viên cửa hàng. Đặt false khi chạy thật (khi đó cần trang quản trị + phân quyền). */
+    @Value("${app.demo-mode:true}")
+    private boolean demoMode;
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
@@ -38,7 +44,27 @@ public class OrderController {
     /** DEMO cho nhân viên cửa hàng: đẩy đơn sang bước kế tiếp (thực tế cần trang quản trị + phân quyền). */
     @PostMapping("/{code}/advance")
     public OrderDto advance(@PathVariable String code) {
+        requireDemo();
         return orderService.advance(code);
+    }
+
+    /** DEMO nhân viên: báo hết hàng khi đang soạn. */
+    @PostMapping("/{code}/shortage")
+    public OrderDto shortage(@PathVariable String code, @RequestParam(required = false) Long productId) {
+        requireDemo();
+        return orderService.reportShortage(code, productId);
+    }
+
+    /** Khách chọn phương án khi hết hàng: CHANGE_STORE | REPLACE_ITEM | DELIVERY. */
+    @PostMapping("/{code}/resolve")
+    public OrderDto resolve(@PathVariable String code, @RequestParam(required = false) String phone,
+                            @Valid @RequestBody ResolveIssue req,
+                            @CurrentCustomer(required = false) Customer customer) {
+        return orderService.resolveIssue(code, phone, customer, req);
+    }
+
+    private void requireDemo() {
+        if (!demoMode) throw new ApiException(HttpStatus.FORBIDDEN, "DEMO_DISABLED", "Chức năng mô phỏng đã tắt");
     }
 
     @PostMapping("/{code}/cancel")

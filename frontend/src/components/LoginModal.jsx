@@ -10,13 +10,15 @@ const BENEFITS = [
 ]
 
 /**
- * Đăng nhập / đăng ký Hội Cam bằng OTP (giả lập).
- * Bước 1: số điện thoại · Bước 2: 6 ô OTP, đếm ngược 60s, gửi lại, đổi số.
+ * Đăng nhập / đăng ký Hội Cam bằng OTP qua SMS, Zalo hoặc email (đều giả lập).
+ * Bước 1: số điện thoại / email · Bước 2: 6 ô OTP, đếm ngược 60s, gửi lại, đổi số.
  * Lỗi OTP không làm mất giỏ: khách có thể đóng hộp và mua tiếp với giá thường.
  */
 export default function LoginModal() {
   const { loginOpen, setLoginOpen, onLoggedIn, cart } = useApp()
+  const [method, setMethod] = useState('SMS') // SMS | ZALO | EMAIL
   const [phone, setPhone] = useState('')
+  const [email, setEmail] = useState('')
   const [digits, setDigits] = useState(['', '', '', '', '', ''])
   const [sent, setSent] = useState(null)
   const [left, setLeft] = useState(0)
@@ -38,22 +40,25 @@ export default function LoginModal() {
 
   if (!loginOpen) return null
   const code = digits.join('')
+  const byEmail = method === 'EMAIL'
   const phoneOk = /^0\d{9}$/.test(phone)
+  const ok = byEmail ? /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) : phoneOk
+  const contact = byEmail ? { email } : { phone }
 
   async function request() {
     setError(null); setBusy(true)
     try {
-      const r = await api('/api/auth/otp/request', { method: 'POST', body: { phone } })
+      const r = await api('/api/auth/otp/request', { method: 'POST', body: { ...contact, channel: method } })
       setSent(r); setLeft(r.resendInSeconds); setDigits(['', '', '', '', '', ''])
     } catch (e) {
-      setError(e.fields?.phone || e.message)
+      setError(e.fields?.phone || e.fields?.email || e.message)
     } finally { setBusy(false) }
   }
 
   async function verify(c = code) {
     setError(null); setBusy(true)
     try {
-      const r = await api('/api/auth/otp/verify', { method: 'POST', body: { phone, code: c, cartId: cart?.id } })
+      const r = await api('/api/auth/otp/verify', { method: 'POST', body: { ...contact, code: c, cartId: cart?.id } })
       await onLoggedIn(r)
     } catch (e) {
       setError(e.fields?.code || e.message)
@@ -87,7 +92,8 @@ export default function LoginModal() {
   }
 
   const step = sent ? 2 : 1
-  const masked = phone.length === 10 ? `${phone.slice(0, 4)} ${phone.slice(4, 7)} ${phone.slice(7)}` : phone
+  const masked = byEmail ? email : phone.length === 10 ? `${phone.slice(0, 4)} ${phone.slice(4, 7)} ${phone.slice(7)}` : phone
+  const via = { SMS: 'SMS', ZALO: 'Zalo', EMAIL: 'email' }[method]
 
   return (
     <div className="modalbg" onClick={() => setLoginOpen(false)}>
@@ -95,7 +101,7 @@ export default function LoginModal() {
         <aside className="login-side">
           <span className="login-badge">HỘI CAM</span>
           <h2 id="login-title">Thành viên Guardian</h2>
-          <p>Đăng nhập hoặc đăng ký chỉ bằng số điện thoại. Không bắt buộc tải app.</p>
+          <p>Đăng nhập hoặc đăng ký bằng số điện thoại, Zalo hoặc email. Không bắt buộc tải app.</p>
           <ul className="benefits">
             {BENEFITS.map(([icon, title, sub]) => (
               <li key={title}><span className="bicon">{icon}</span><span><b>{title}</b><small>{sub}</small></span></li>
@@ -106,27 +112,40 @@ export default function LoginModal() {
         <section className="login-main">
           <button className="login-close" aria-label="Đóng" onClick={() => setLoginOpen(false)}>×</button>
           <ol className="steps">
-            <li className={step === 1 ? 'on' : 'done'}><span>{step > 1 ? '✓' : '1'}</span>Số điện thoại</li>
+            <li className={step === 1 ? 'on' : 'done'}><span>{step > 1 ? '✓' : '1'}</span>{byEmail ? 'Email' : 'Số điện thoại'}</li>
             <li className={step === 2 ? 'on' : ''}><span>2</span>Mã xác thực</li>
           </ol>
 
           {step === 1 ? (
-            <form onSubmit={(e) => { e.preventDefault(); if (phoneOk) request() }}>
-              <h3>Nhập số điện thoại</h3>
-              <p className="small">Chúng tôi gửi mã 6 số qua SMS để xác thực. Số mới sẽ được đăng ký thành viên Hội Cam.</p>
+            <form onSubmit={(e) => { e.preventDefault(); if (ok) request() }}>
+              <h3>Đăng nhập / Đăng ký</h3>
+              <div className="methods" role="tablist" aria-label="Cách nhận mã">
+                {[['SMS', 'SMS'], ['ZALO', 'Zalo'], ['EMAIL', 'Email']].map(([m, label]) => (
+                  <button type="button" key={m} role="tab" aria-selected={method === m} className={method === m ? 'on' : ''}
+                    onClick={() => { setMethod(m); setError(null) }}>{label}</button>
+                ))}
+              </div>
+              <p className="small">Chúng tôi gửi mã 6 số qua {via} để xác thực (mô phỏng). Tài khoản mới được đăng ký thành viên Hội Cam.</p>
               <div className={'phonefield ' + (error ? 'bad' : '')}>
-                <span className="prefix">VN +84</span>
-                <input autoFocus inputMode="numeric" maxLength={10} value={phone} placeholder="09xx xxx xxx"
-                  aria-label="Số điện thoại" onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))} />
+                {byEmail ? (
+                  <input type="email" autoFocus value={email} placeholder="ban@vidu.com" aria-label="Email"
+                    onChange={(e) => setEmail(e.target.value.trim())} />
+                ) : (
+                  <>
+                    <span className="prefix">VN +84</span>
+                    <input autoFocus inputMode="numeric" maxLength={10} value={phone} placeholder="09xx xxx xxx"
+                      aria-label="Số điện thoại" onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))} />
+                  </>
+                )}
               </div>
               {error && <p className="err">{error}</p>}
-              <button className="primary wide" disabled={busy || !phoneOk}>{busy ? 'Đang gửi…' : 'Gửi mã OTP'}</button>
+              <button className="btn orange block" disabled={busy || !ok}>{busy ? 'Đang gửi…' : 'Gửi mã OTP'}</button>
               <p className="tiny">Bằng việc tiếp tục, bạn đồng ý với điều khoản Hội Cam và chính sách bảo mật (bản mẫu).</p>
             </form>
           ) : (
             <form onSubmit={(e) => { e.preventDefault(); if (code.length === 6) verify() }}>
               <h3>Nhập mã xác thực</h3>
-              <p className="small">Mã đã gửi tới <b>{masked}</b> · <button type="button" className="textbtn" onClick={() => { setSent(null); setError(null) }}>Đổi số</button></p>
+              <p className="small">Mã đã gửi qua {via} tới <b>{masked}</b> · <button type="button" className="textbtn" onClick={() => { setSent(null); setError(null) }}>Đổi</button></p>
               {sent.devCode && (
                 <div className="devcode">Chế độ giả lập – mã OTP của bạn: <b>{sent.devCode}</b>{' '}
                   <button type="button" className="textbtn" onClick={() => paste(sent.devCode)}>Điền tự động</button>
@@ -140,7 +159,7 @@ export default function LoginModal() {
                 ))}
               </div>
               {error && <p className="err">{error}</p>}
-              <button className="primary wide" disabled={busy || code.length !== 6}>{busy ? 'Đang xác thực…' : 'Xác nhận'}</button>
+              <button className="btn orange block" disabled={busy || code.length !== 6}>{busy ? 'Đang xác thực…' : 'Xác nhận'}</button>
               <div className="resend">
                 {left > 0
                   ? <span>Gửi lại mã sau <b>{left}s</b></span>

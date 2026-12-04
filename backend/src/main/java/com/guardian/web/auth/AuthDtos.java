@@ -1,31 +1,34 @@
 package com.guardian.web.auth;
 
+import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 
 public final class AuthDtos {
     private AuthDtos() {}
 
-    public static final String PHONE_REGEX = "^0\\d{9}$";
+    public static final String PHONE_OR_EMPTY = "^$|^0\\d{9}$";
 
+    /** Gửi mã qua SĐT (SMS hoặc Zalo) hoặc qua email. Điền đúng một trong hai: phone / email. Tất cả đều GIẢ LẬP. */
     public record OtpRequest(
-            @NotBlank(message = "Vui lòng nhập số điện thoại")
-            @Pattern(regexp = PHONE_REGEX, message = "Số điện thoại gồm 10 số, bắt đầu bằng 0")
-            String phone) {}
+            @Pattern(regexp = PHONE_OR_EMPTY, message = "Số điện thoại gồm 10 số, bắt đầu bằng 0") String phone,
+            @Email(message = "Email chưa đúng định dạng") String email,
+            String channel) {}
 
-    /** devCode chỉ có khi app.otp.dev-mode=true (giả lập SMS). */
-    public record OtpSent(String phone, int expiresInSeconds, int resendInSeconds, String devCode) {}
+    /** devCode chỉ có khi app.otp.dev-mode=true (giả lập). */
+    public record OtpSent(String target, String channel, int expiresInSeconds, int resendInSeconds, String devCode) {}
 
     public record OtpVerify(
-            @NotBlank @Pattern(regexp = PHONE_REGEX, message = "Số điện thoại không hợp lệ") String phone,
+            @Pattern(regexp = PHONE_OR_EMPTY, message = "Số điện thoại không hợp lệ") String phone,
+            @Email(message = "Email chưa đúng định dạng") String email,
             @NotBlank(message = "Vui lòng nhập mã OTP") @Pattern(regexp = "^\\d{6}$", message = "Mã OTP gồm 6 số") String code,
             String cartId) {}
 
-    public record CustomerDto(Long id, String phone, String fullName, boolean member) {}
+    public record CustomerDto(Long id, String phone, String email, String fullName, boolean member) {}
 
     public record LoginResult(String token, CustomerDto customer) {}
 
     public static CustomerDto toDto(Customer c) {
-        return new CustomerDto(c.getId(), c.getPhone(), c.getFullName(), c.isMember());
+        return new CustomerDto(c.getId(), c.getPhone(), c.getEmail(), c.getFullName(), c.isMember());
     }
 }

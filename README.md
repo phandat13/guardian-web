@@ -1,13 +1,14 @@
-# Guardian Web – Click & Collect · Trợ lý tư vấn · Routine · Nhắc mua lại
+# Guardian Web (Prototype) – Click & Collect · Trợ lý tư vấn · Routine · Nhắc mua lại
 
 Web mô phỏng đề xuất "Location – Website & App" của nhóm RMk Group 7 (Retail Marketing – Guardian).
-Dữ liệu giá, tồn kho, mã vạch, OTP và thanh toán đều là **dữ liệu mẫu / giả lập**.
+Giao diện phỏng theo bố cục guardian.com.vn và các mockup trong tài liệu đề xuất; đây **không phải website chính thức**.
+Dữ liệu giá, tồn kho, mã vạch, ưu đãi, địa chỉ cửa hàng, OTP và thanh toán đều là **dữ liệu mẫu / giả lập**.
 
 | Phần | Công nghệ | Cổng |
 |---|---|---|
 | Backend | Java 17 · Spring Boot 3.3 · Spring Data JPA · Flyway | 8080 |
 | Frontend | React 18 · Vite 5 · React Router 6 | 5173 |
-| Database | MySQL 8.0 (Docker) + Adminer | 3306 / 8081 |
+| Database | MySQL 8.0 (Docker) + Adminer | 3307 / 8081 |
 
 ## Chạy nhanh (dev)
 
@@ -43,9 +44,9 @@ guardian-web/
 │   ├── pom.xml, Dockerfile
 │   └── src/main/
 │       ├── resources/application.yml
-│       ├── resources/db/migration/V1__init_schema.sql, V2__seed_data.sql
+│       ├── resources/db/migration/V1 … V4__guardian_web_parity.sql, V5__mock_data_for_testing.sql
 │       └── java/com/guardian/web/
-│           ├── catalog/   sản phẩm, bộ lọc loại da/vấn đề da, cửa hàng, tồn kho
+│           ├── catalog/   sản phẩm, ngành hàng, bộ lọc, đánh giá, quà tặng, cửa hàng, tồn kho
 │           ├── cart/      giỏ hàng khách vãng lai, voucher Hội Cam, cửa hàng đủ hàng
 │           ├── order/     đặt hàng, Click & Collect, trạng thái đơn, mã nhận
 │           ├── auth/      OTP giả lập, token, @CurrentCustomer
@@ -58,8 +59,8 @@ guardian-web/
     ├── vite.config.js (proxy /api -> 8080), Dockerfile, nginx.conf
     └── src/
         ├── api/client.js, context/AppContext.jsx, routineDraft.js
-        ├── components/  Layout, ProductCard, FilterPanel, LoginModal, ...
-        └── pages/       Home, Filters, Search, Product, Stores, Cart, Checkout,
+        ├── components/  Header, MegaMenu, Footer, ProductCard, StoreModal, AdvisorChat, ...
+        └── pages/       Home, Listing, Brands, Product, Stores, Cart, Checkout,
                          Order, Advice, Routine, Refill, Account
 ```
 
@@ -67,22 +68,31 @@ guardian-web/
 
 | Method | Endpoint | Ghi chú |
 |---|---|---|
-| GET | `/api/meta` | loại da, vấn đề da, danh mục, cửa hàng, ngân sách |
-| GET | `/api/products?q=&skin=&concern=&concernMode=any\|all&category=&brand=&minPrice=&maxPrice=&storeId=&inStockOnly=&sort=relevance\|price_asc\|price_desc\|price_per_ml` | tìm + lọc thông minh: hiểu câu tự nhiên (“kem chống nắng da dầu dưới 400k”), trả `facets` (số sản phẩm cho từng lựa chọn), `interpreted`, `suggestions` khi ít kết quả |
-| GET | `/api/products/suggest?q=&storeId=` | gợi ý khi gõ ở ô tìm kiếm (5 sản phẩm + bộ lọc hiểu được) |
-| GET | `/api/products/{id}?storeId=` | chi tiết + tồn tại cửa hàng đã chọn |
+| GET | `/api/meta` | loại da, vấn đề da, danh mục, ngành hàng, cửa hàng, ngân sách, phí giao |
+| GET | `/api/products?q=&department=&skin=&concern=&concernMode=any\|all&category=&brand=&volume=&discount=&minRating=&minPrice=&maxPrice=&exclusive=&gift=&storeId=&inStockOnly=&sort=relevance\|popular\|newest\|discount\|price_asc\|price_desc\|price_per_ml\|name` | tìm + lọc thông minh: hiểu câu tự nhiên, trả `facets`, `interpreted`, `suggestions` |
+| GET | `/api/products/suggest?q=&storeId=` | gợi ý khi gõ ở ô tìm kiếm |
+| GET | `/api/products/recommended?viewed=&q=&storeId=&limit=` | “Lựa chọn cho bạn” |
+| GET | `/api/products/{id}?storeId=` | chi tiết: phân loại, lợi ích, quà tặng, mua cùng, thông số, liên quan |
 | GET | `/api/products/barcode/{barcode}` | quét mã vạch → trang sản phẩm |
-| GET | `/api/products/{id}/availability` | 3 mức tồn ở từng cửa hàng |
+| GET | `/api/products/{id}/availability?lat=&lng=` | 3 mức tồn ở từng cửa hàng, gần nhất trước |
+| GET/POST | `/api/products/{id}/reviews?rating=` | xem / viết đánh giá (viết cần đăng nhập) |
+| GET | `/api/stores` | cửa hàng kèm tỉnh, quận, tọa độ |
+| GET | `/api/products?collection=AWARDS\|COMBO\|MEMBER\|NEW\|TRAVEL` | bộ sưu tập ở trang chủ (Guardian Awards, Combo, Hội Cam, Hàng mới về, Du lịch) |
+| GET | `/api/vouchers` | cổng voucher: mã đang chạy |
 | POST | `/api/carts` · GET `/api/carts/{id}` | tạo / xem giỏ |
 | POST/PATCH/DELETE | `/api/carts/{id}/items[/{productId}]` | thêm / sửa SL / xóa |
 | PUT | `/api/carts/{id}/delivery` | `{mode: PICKUP|DELIVERY, storeId}` |
-| PUT/DELETE | `/api/carts/{id}/voucher` | áp / bỏ mã `HOICAM33` |
-| GET | `/api/carts/{id}/stores` | cửa hàng nào đủ hàng cho cả giỏ |
+| DELETE | `/api/carts/{id}/store` | bỏ chọn cửa hàng nhận |
+| POST | `/api/carts/{id}/items/bulk` | thêm nhiều sản phẩm (“mua cùng nhau”) |
+| PUT/DELETE | `/api/carts/{id}/voucher` | áp / bỏ mã `HOICAM33`, `KHOEDEP40/70/100` |
+| GET | `/api/carts/{id}/stores?lat=&lng=` | cửa hàng nào đủ hàng cho cả giỏ |
 | POST | `/api/orders` | đặt hàng không cần đăng nhập |
 | GET | `/api/orders/{code}?phone=` | tra cứu đơn |
 | POST | `/api/orders/{code}/advance` · `/cancel` | demo nhân viên chuyển trạng thái / hủy |
+| POST | `/api/orders/{code}/shortage` | demo: hết hàng trong lúc soạn |
+| POST | `/api/orders/{code}/resolve?phone=` | khách chọn `CHANGE_STORE` / `REPLACE_ITEM` / `DELIVERY` |
 | GET | `/api/orders/me` | đơn của thành viên |
-| POST | `/api/auth/otp/request` · `/api/auth/otp/verify` | OTP giả lập (trả `devCode`) |
+| POST | `/api/auth/otp/request` · `/api/auth/otp/verify` | OTP giả lập qua SMS / Zalo / email (trả `devCode`) |
 | POST | `/api/advisor/recommend` · `/api/advisor/compare` | trợ lý tư vấn |
 | GET/PUT | `/api/routine` | routine sáng/tối |
 | POST | `/api/refill/estimate` | ước tính ngày mua lại |
@@ -91,5 +101,12 @@ guardian-web/
 ## Lưu ý
 
 - `app.otp.dev-mode=true` trả mã OTP trong response để demo. Không dùng khi chạy thật.
-- `POST /api/orders/{code}/advance` mở cho mọi người để demo; bản thật cần trang quản trị và phân quyền nhân viên.
-- Muốn reset dữ liệu: `docker compose down -v` rồi chạy lại (Flyway nạp lại V1, V2).
+- `app.demo-mode=true` mở `advance` / `shortage` cho mọi người để demo; bản thật cần trang quản trị và phân quyền nhân viên.
+- `app.shipping-fee=0` theo chương trình freeship; đổi lại nếu cần.
+- Ưu đãi quà tặng mẫu trong V4 chạy từ 25/11/2026 đến 27/12/2026; sau ngày này hãy sửa ngày trong bảng `promotions`.
+- Không seed sẵn đánh giá; sao chỉ xuất hiện khi có người đăng nhập và viết đánh giá.
+- Nút “Xem giao diện app” ở dải trên cùng mở web trong khung điện thoại 393px (iframe, dùng chung giỏ hàng và đăng nhập); trên màn hình hẹp có thanh điều hướng dưới đáy.
+- **Ảnh sản phẩm:** thả ảnh vào `frontend/src/assets/products/<SKU>.jpg` (ảnh phụ `<SKU>-2.jpg`, `<SKU>-3.jpg`) là tự hiện ở thẻ sản phẩm, trang chi tiết, giỏ hàng; chưa có ảnh thì dùng hình minh họa SVG. Chỉ dùng ảnh nhóm tự chụp hoặc có quyền sử dụng.
+- **Ảnh banner:** mặc định là ảnh stock miễn phí trên Unsplash (Unsplash License, tác giả ghi trong `frontend/src/data/photos.js`), tải trực tiếp từ images.unsplash.com; không có mạng thì banner dùng nền màu. Muốn thay ảnh riêng: thả file vào `frontend/src/assets/banners/<key>.jpg` (xem README trong thư mục đó).
+- `V5__mock_data_for_testing.sql` thêm 230 sản phẩm của **thương hiệu hư cấu** (id 200+) và 21 cửa hàng mẫu ở 12 tỉnh/thành (TTTM, mặt phố, kiosk sân bay, cửa hàng 24/7). Dữ liệu được sắp để mọi lựa chọn của AI Beauty Advisor (nhóm sản phẩm × 6 mức ngân sách × loại da, vấn đề da, hiệu quả) đều có ≥ 3 gợi ý. Bản chạy thật: xoá file này trước lần chạy Flyway đầu tiên. File sinh bằng `python backend/scripts/gen_v5_mock_data.py <đường dẫn V5>`; muốn đổi dữ liệu thì sửa script rồi sinh lại (chỉ trước khi DB đã chạy V5).
+- Muốn reset dữ liệu: `docker compose down -v` rồi chạy lại (Flyway nạp lại V1–V6).

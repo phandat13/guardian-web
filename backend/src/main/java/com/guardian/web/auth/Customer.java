@@ -15,6 +15,7 @@ public class Customer {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
     private String phone;
+    private String email;
     @Column(name = "full_name")
     private String fullName;
     /** Đăng ký nhanh bằng OTP = thành viên Hội Cam. */

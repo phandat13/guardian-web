@@ -16,7 +16,7 @@ public class AuthController {
 
     @PostMapping("/otp/request")
     public OtpSent requestOtp(@Valid @RequestBody OtpRequest req) {
-        return authService.requestOtp(req.phone());
+        return authService.requestOtp(req);
     }
 
     @PostMapping("/otp/verify")

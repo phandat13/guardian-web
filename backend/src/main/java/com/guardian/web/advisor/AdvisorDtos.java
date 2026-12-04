@@ -10,14 +10,20 @@ public final class AdvisorDtos {
     private AdvisorDtos() {}
 
     /**
-     * Câu trả lời của khách sau 3 câu hỏi.
-     * skinType = "UNKNOWN" nếu khách chưa biết loại da.
-     * category mặc định CLEANSER (mockup hỏi về sản phẩm làm sạch).
+     * Câu trả lời của khách theo bộ câu hỏi trong tài liệu.
+     * skinType    = "UNKNOWN" nếu chưa biết.
+     * concerns    = mã vấn đề da (nhiều lựa chọn).
+     * categories  = mã danh mục sản phẩm; rỗng = các bước chăm sóc da mặt.
+     * effects     = CLEANSE | HYDRATE | OIL | ACNE | BRIGHTEN | SUN | AGING | REPAIR
+     * budget      = giá tối đa; null = linh hoạt. minBudget = giá tối thiểu (tùy chọn).
+     * excludeId   = sản phẩm khách đang xem/dùng (không gợi ý lại), dùng cho "tìm lựa chọn rẻ hơn".
      */
-    public record RecommendRequest(@NotNull String skinType, String concern,
-                                   @NotNull @Min(0) Integer budget, String category, Long storeId) {}
+    public record RecommendRequest(@NotNull String skinType, List<String> concerns, List<String> categories,
+                                   List<String> effects, @Min(0) Integer minBudget, @Min(0) Integer budget,
+                                   Long storeId, Long excludeId) {}
 
-    public record Recommendation(ProductCard product, int score, List<String> reasons, List<String> cautions) {}
+    public record Recommendation(ProductCard product, int score, String keyIngredients,
+                                 List<String> reasons, List<String> cautions) {}
 
     public record RecommendResponse(String summary, List<Recommendation> items, List<String> notes) {}
 

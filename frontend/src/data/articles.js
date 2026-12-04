@@ -1,0 +1,93 @@
+// Bài viết mẫu cho mục Cẩm nang làm đẹp (nội dung tham khảo chung, không thay thế tư vấn chuyên môn).
+// related: tham số gọi /api/products để lấy sản phẩm gợi ý; more: link "Xem thêm sản phẩm".
+export const ARTICLES = [
+  {
+    slug: 'cham-da-dau-mun-cho-nguoi-moi', photo: 'hero3',
+    title: '5 bước chăm da dầu mụn cho người mới',
+    summary: 'Làm sạch dịu nhẹ, đặc trị đúng lúc, cấp ẩm đủ và chống nắng mỗi ngày.',
+    topic: 'Chăm sóc da', minutes: 4, cover: 'c0',
+    sections: [
+      { h: 'Vì sao da dầu vẫn cần dưỡng ẩm?', p: ['Da dầu tiết nhiều bã nhờn nhưng vẫn có thể thiếu nước. Rửa mặt quá kỹ hoặc bỏ bước dưỡng ẩm dễ khiến da căng rít và tiết dầu nhiều hơn.'] },
+      { h: 'Routine 5 bước gợi ý', list: [
+        'Tẩy trang (buổi tối, nhất là khi dùng kem chống nắng hoặc trang điểm).',
+        'Sữa rửa mặt dịu nhẹ, độ pH thấp, rửa 2 lần/ngày.',
+        'Toner hoặc tinh chất có BHA / Niacinamide, bắt đầu 2–3 lần/tuần.',
+        'Kem dưỡng dạng gel, mỏng nhẹ.',
+        'Kem chống nắng kết cấu gel hoặc sữa, thoa lại khi ra nắng lâu.',
+      ] },
+      { h: 'Lưu ý khi dùng hoạt chất', p: ['Thêm từng hoạt chất một, theo dõi 2–4 tuần. Không dùng chung BHA và Retinol trong cùng một buổi khi da chưa quen. Nếu mụn viêm nhiều, sưng đau, nên gặp bác sĩ da liễu.'] },
+    ],
+    tip: 'Đang phân vân chọn sản phẩm? Trả lời 7 câu hỏi với Trợ lý AI để nhận tối đa 3 gợi ý hợp da và ngân sách.',
+    related: { department: 'cham-soc-da-mat', skin: 'OILY', concern: 'ACNE_PRONE', sort: 'popular' },
+    more: '/c/cham-soc-da-mat?skin=OILY&concern=ACNE_PRONE',
+  },
+  {
+    slug: 'chon-kem-chong-nang-theo-loai-da', photo: 'voucher',
+    title: 'Chọn kem chống nắng theo loại da',
+    summary: 'Kết cấu gel cho da dầu, dạng kem cho da khô, màng lọc vật lý cho da nhạy cảm.',
+    topic: 'Chống nắng', minutes: 3, cover: 'c1',
+    sections: [
+      { h: 'Đọc chỉ số trên nhãn', list: ['SPF: khả năng chống tia UVB (gây cháy nắng). Dùng hằng ngày nên chọn SPF 30 trở lên.', 'PA+ / PA++++: khả năng chống tia UVA (gây sạm, lão hoá). Càng nhiều dấu + càng cao.', '“Broad spectrum”: chống cả UVA và UVB.'] },
+      { h: 'Chọn theo loại da', list: ['Da dầu, hỗn hợp: dạng gel, sữa, “oil-free”, hoàn thiện ráo.', 'Da khô: dạng kem có thêm thành phần cấp ẩm.', 'Da nhạy cảm, da sau treatment: ưu tiên màng lọc vật lý (Zinc Oxide, Titanium Dioxide), không hương liệu.'] },
+      { h: 'Dùng sao cho đủ', p: ['Thoa khoảng 2 lóng tay cho mặt và cổ, 15 phút trước khi ra ngoài, thoa lại sau 2–3 giờ hoặc sau khi đổ mồ hôi, bơi.'] },
+    ],
+    tip: 'Kem chống nắng là bước cuối buổi sáng, sau kem dưỡng.',
+    related: { category: 'SUNSCREEN', sort: 'popular' },
+    more: '/c/cham-soc-da-mat?category=SUNSCREEN',
+  },
+  {
+    slug: 'tay-trang-co-can-thiet-moi-toi', photo: 'gift',
+    title: 'Tẩy trang có cần thiết mỗi tối?',
+    summary: 'Bước đầu tiên để loại bỏ kem chống nắng, bụi bẩn và lớp trang điểm.',
+    topic: 'Làm sạch', minutes: 3, cover: 'c2',
+    sections: [
+      { h: 'Khi nào cần tẩy trang', p: ['Nếu ban ngày bạn dùng kem chống nắng hoặc trang điểm, sữa rửa mặt thường chưa đủ để làm sạch hết. Tẩy trang trước giúp các bước sau thấm tốt hơn.'] },
+      { h: 'Chọn loại tẩy trang', list: ['Nước tẩy trang (micellar): nhẹ, hợp da nhạy cảm và lớp nền mỏng.', 'Dầu / sáp tẩy trang: hợp lớp trang điểm lâu trôi, chống nắng chống nước; cần nhũ hoá với nước rồi rửa lại.', 'Bông tẩy trang mềm giúp giảm ma sát.'] },
+      { h: 'Làm sạch kép', p: ['Tẩy trang xong rửa lại bằng sữa rửa mặt dịu nhẹ. Tránh chà xát mạnh vùng mắt.'] },
+    ],
+    tip: 'Da khô, nhạy cảm nên chọn tẩy trang không cồn, không hương liệu.',
+    related: { category: 'MAKEUP_REMOVER', sort: 'popular' },
+    more: '/c/cham-soc-da-mat?category=MAKEUP_REMOVER',
+  },
+  {
+    slug: 'niacinamide-va-vitamin-c', photo: 'hero2',
+    title: 'Niacinamide và Vitamin C: dùng sao cho đúng',
+    summary: 'Hai hoạt chất phổ biến giúp da đều màu, mờ thâm khi dùng đều đặn.',
+    topic: 'Thành phần', minutes: 4, cover: 'c3',
+    sections: [
+      { h: 'Niacinamide', p: ['Thường dùng ở nồng độ 2–10%, hỗ trợ đều màu da, kiểm soát dầu và củng cố hàng rào da. Khá dịu, hợp nhiều loại da.'] },
+      { h: 'Vitamin C', p: ['Chống oxy hoá, hỗ trợ làm sáng và mờ thâm. Dạng L-Ascorbic Acid dễ gây châm chích với da nhạy cảm; các dẫn xuất dịu hơn. Bảo quản nơi mát, đậy kín.'] },
+      { h: 'Kết hợp', list: ['Có thể dùng Vitamin C buổi sáng (trước kem chống nắng) và Niacinamide buổi tối.', 'Bắt đầu với tần suất thấp, tăng dần nếu da không kích ứng.', 'Kết quả mờ thâm thường cần vài tuần dùng đều.'] },
+    ],
+    tip: 'Mờ thâm hiệu quả hơn khi đi kèm chống nắng đầy đủ mỗi ngày.',
+    related: { concern: 'POST_ACNE_MARK', category: 'SERUM', sort: 'popular' },
+    more: '/c/cham-soc-da-mat?concern=POST_ACNE_MARK&category=SERUM',
+  },
+  {
+    slug: 'phuc-hoi-da-kho-nhay-cam', photo: 'pickup',
+    title: 'Phục hồi da khô, nhạy cảm mùa hanh khô',
+    summary: 'Giảm bước, giảm hoạt chất mạnh, tăng ceramide và cấp ẩm.',
+    topic: 'Phục hồi', minutes: 3, cover: 'c4',
+    sections: [
+      { h: 'Dấu hiệu hàng rào da yếu', list: ['Căng rít sau khi rửa mặt, bong tróc.', 'Dễ châm chích khi thoa sản phẩm.', 'Ửng đỏ khi thay đổi thời tiết.'] },
+      { h: 'Nên làm', list: ['Sữa rửa mặt dịu nhẹ, nước ấm thay vì nước nóng.', 'Kem dưỡng có Ceramide, Panthenol, Hyaluronic Acid, rau má (Centella).', 'Tạm dừng tẩy da chết và Retinol cho đến khi da ổn định.'] },
+      { h: 'Khi nào nên đi khám', p: ['Nếu da ngứa, đỏ, rát kéo dài hoặc lan rộng, hãy hỏi dược sĩ hoặc bác sĩ da liễu.'] },
+    ],
+    tip: 'Đắp mặt nạ làm dịu 2–3 lần/tuần giúp da dễ chịu hơn.',
+    related: { department: 'cham-soc-da-mat', concern: 'IRRITATION', sort: 'popular' },
+    more: '/c/cham-soc-da-mat?concern=IRRITATION',
+  },
+  {
+    slug: 'mang-gi-khi-di-du-lich', photo: 'travel',
+    title: 'Mang gì khi đi du lịch: bộ chăm sóc gọn nhẹ',
+    summary: 'Danh sách cỡ mini cho chuyến đi 3–5 ngày, đủ quy định hành lý xách tay.',
+    topic: 'Mẹo mua sắm', minutes: 2, cover: 'c5',
+    sections: [
+      { h: 'Danh sách tối giản', list: ['Tẩy trang + sữa rửa mặt cỡ mini.', 'Kem dưỡng đa năng.', 'Kem chống nắng (quan trọng nhất khi đi biển, leo núi).', 'Dầu gội / sữa tắm cỡ du lịch.', 'Kem đánh răng, bàn chải, khăn ướt.'] },
+      { h: 'Hành lý xách tay', p: ['Chất lỏng thường giới hạn mỗi chai không quá 100 ml và để chung trong túi trong suốt; kiểm tra lại quy định của hãng bay trước khi đi.'] },
+    ],
+    tip: 'Nhận tại cửa hàng gần sân bay hoặc nơi ở để không phải mang nhiều từ nhà.',
+    related: { collection: 'TRAVEL', sort: 'popular' },
+    more: '/du-lich',
+  },
+]
