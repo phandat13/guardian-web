@@ -138,10 +138,10 @@ máy chủ Chat Completions khác, đặt `GUARDIAN_AI_API_KEY`, `GUARDIAN_AI_BA
 và `GUARDIAN_AI_MODEL` theo nhà cung cấp. Backend ưu tiên Gemini khi có
 `GEMINI_API_KEY`. Khóa được lưu ở backend và file `.env` được Git bỏ qua.
 
-Trợ lý gửi câu hỏi tự do và phần giải thích kết quả tư vấn đến nhà cung cấp đã
-cấu hình. Thanh tiến độ giữ số câu hiện tại ở đầu khung chat. Nguồn trả lời
-được ghi dưới mỗi phản hồi, và giao diện báo riêng trường hợp thiếu khóa,
-lỗi xác thực hoặc giới hạn lượt gọi. Danh mục vẫn tra cứu được khi API bận.
+Trợ lý tra danh mục trực tiếp khi khách hỏi mua sản phẩm và chỉ hiển thị tối đa
+3 món phù hợp với nhóm, thương hiệu hoặc nhu cầu đã nêu. Câu hỏi cần giải thích
+và nút **Giải thích lựa chọn** sử dụng nhà cung cấp AI đã cấu hình. Giao diện
+hiển thị thông báo khi thiếu khóa hoặc khi API gặp lỗi.
 
 ## Demo mua hàng và mã
 
