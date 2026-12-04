@@ -5,6 +5,7 @@ import AccountNav from '../components/AccountNav'
 import Crumbs from '../components/Crumbs'
 import Icon from '../components/Icon'
 import ProductArt from '../components/ProductArt'
+import { channelLabel } from '../components/PaymentPicker'
 
 const STEP_ICON = { RECEIVED: 'check', PREPARING: 'bag', READY_FOR_PICKUP: 'store', SHIPPING: 'truck', COMPLETED: 'check', CANCELLED: 'x' }
 const GUIDE = {
@@ -14,10 +15,6 @@ const GUIDE = {
   SHIPPING: 'Đơn đang trên đường giao đến bạn',
   COMPLETED: 'Bạn đã nhận hàng',
   CANCELLED: 'Đơn đã bị hủy',
-}
-const LABEL = {
-  RECEIVED: 'Đã tiếp nhận đơn', PREPARING: 'Đang chuẩn bị hàng', READY_FOR_PICKUP: 'Sẵn sàng nhận',
-  SHIPPING: 'Đang giao hàng', COMPLETED: 'Hoàn tất', CANCELLED: 'Đã hủy',
 }
 const PAYMENT = { PAY_AT_STORE: 'Trả tại quầy khi nhận', COD: 'Thanh toán khi nhận hàng (COD)', ONLINE_MOCK: 'Online (mô phỏng)' }
 
@@ -48,14 +45,12 @@ export default function Order() {
 
   const cancel = () => window.confirm('Hủy đơn hàng này?') && act('/cancel' + qs({ phone }))
 
-  if (!o) {
+  if (!o || o.code.toUpperCase() !== code.toUpperCase()) {
     return <div className="wrap empty">{error ? <><h2>{error}</h2><button className="btn orange" onClick={() => nav('/account/orders')}>Tra cứu lại</button></> : <p className="loading">Đang tải đơn hàng…</p>}</div>
   }
 
   const pickup = o.deliveryMode === 'PICKUP'
   const cancelled = o.status === 'CANCELLED'
-  const flow = pickup ? ['RECEIVED', 'PREPARING', 'READY_FOR_PICKUP', 'COMPLETED', 'CANCELLED'] : ['RECEIVED', 'PREPARING', 'SHIPPING', 'COMPLETED', 'CANCELLED']
-  const reached = Object.fromEntries(o.timeline.filter((s) => s.done || s.current).map((s) => [s.status, s]))
   const count = o.items.reduce((s, i) => s + i.quantity, 0)
 
   return (
@@ -64,28 +59,29 @@ export default function Order() {
       <div className="account">
         <AccountNav />
         <div>
-          <h1 className="page-title"><button className="iconbtn" aria-label="Quay lại" onClick={() => nav('/account/orders')}><Icon name="left" /></button> Chi tiết đơn hàng</h1>
+          <div className="order-title">
+            <button className="iconbtn" aria-label="Quay lại" onClick={() => nav('/account/orders')}><Icon name="left" /></button>
+            <h1 className="page-title">Chi tiết đơn hàng</h1>
+          </div>
           {error && <p className="err">{error}</p>}
 
           <div className="card">
-            <ol className="stepper">
-              {flow.map((s) => {
-                const step = reached[s]
-                const current = o.status === s
-                const done = !!step && !current
-                const on = current || (done && s !== 'CANCELLED')
-                return (
-                  <li key={s} className={(on ? 'on ' : '') + (current ? 'current ' : '') + (cancelled && s === 'CANCELLED' ? 'bad' : '')}>
-                    <span className="dot"><Icon name={done ? 'check' : STEP_ICON[s]} size={20} /></span>
-                    <b>{LABEL[s]}</b>
-                    {current && <em>Trạng thái hiện tại</em>}
-                    {step?.at && <small>{fmtDateTime(step.at)}</small>}
-                  </li>
-                )
-              })}
+            <div className="order-status-head">
+              <div><small>{o.code}</small><h2>{o.statusLabel}</h2><p>{GUIDE[o.status]}</p></div>
+              <Icon name={STEP_ICON[o.status]} size={30} />
+            </div>
+            <ol className="stepper" aria-label="Tiến độ đơn hàng">
+              {o.timeline.map((step) => (
+                <li key={step.status} aria-current={step.current ? 'step' : undefined}
+                  className={(step.done ? 'on ' : '') + (step.current ? 'current ' : '') + (step.status === 'CANCELLED' ? 'bad' : '')}>
+                  <span className="dot"><Icon name={step.done && !step.current ? 'check' : STEP_ICON[step.status]} size={20} /></span>
+                  <b>{step.label}</b>
+                  {step.at && <small>{fmtDateTime(step.at)}</small>}
+                </li>
+              ))}
             </ol>
 
-            {pickup && !cancelled && o.status !== 'COMPLETED' && (
+            {pickup && ['RECEIVED', 'PREPARING'].includes(o.status) && !o.issue && (
               <div className="notice"><Icon name="warn" /> Chỉ đến cửa hàng khi đơn chuyển sang “Sẵn sàng nhận”.</div>
             )}
             {o.notification && <div className="notice strong"><Icon name="info" /> {o.notification}</div>}
@@ -96,15 +92,13 @@ export default function Order() {
               </div>
             )}
 
-            <div className={o.issue ? 'status-help two' : 'status-help'}>
-              <div className="guide">
-                <h3><Icon name="info" /> Ý nghĩa trạng thái</h3>
-                <table><tbody>
-                  {flow.map((s) => <tr key={s}><th><Icon name={STEP_ICON[s]} size={16} /> {LABEL[s]}</th><td>{GUIDE[s]}</td></tr>)}
-                </tbody></table>
-              </div>
-              {o.issue && <StockIssue o={o} busy={busy} resolve={(body) => act('/resolve' + qs({ phone }), body)} />}
-            </div>
+            {o.issue && <StockIssue o={o} busy={busy} resolve={(body) => act('/resolve' + qs({ phone }), body)} />}
+            {o.events?.length > 0 && <details className="status-events">
+              <summary>Lịch sử cập nhật</summary>
+              <ol>{[...o.events].reverse().map((event, index) => (
+                <li key={index}><b>{event.label}</b><small>{fmtDateTime(event.at)}</small>{event.note && <p>{event.note}</p>}</li>
+              ))}</ol>
+            </details>}
           </div>
 
           <div className="order-grid">
@@ -122,7 +116,7 @@ export default function Order() {
                     <small>{pickup ? 'Cửa hàng nhận' : 'Giao đến'}</small>
                     <b>{pickup ? 'Guardian ' + o.store.name : o.address}</b>
                     <span>{pickup ? o.store.address : ''}</span>
-                    <span>{o.recipientName} · {o.phoneMasked} · {PAYMENT[o.paymentMethod]}</span>
+                    <span>{o.recipientName} · {o.phoneMasked} · {channelLabel(o.paymentChannel) || PAYMENT[o.paymentMethod]}</span>
                   </div>
                   {pickup && <a className="btn ghost small" href={mapUrl(o.store)} target="_blank" rel="noreferrer">Xem bản đồ</a>}
                 </div>
@@ -144,7 +138,7 @@ export default function Order() {
                 <p><span>Giảm giá {o.voucherCode}</span><b>{o.discount ? '-' + money(o.discount) : money(0)}</b></p>
                 <p><span>Phí vận chuyển</span><b>{o.fee ? money(o.fee) : 'Miễn phí'}</b></p>
                 <p className="total"><span>Tổng cộng</span><b>{money(o.total)}</b></p>
-                <small>{o.paid ? 'Đã thanh toán (mô phỏng)' : 'Chưa thanh toán'}</small>
+                <small>{cancelled ? (o.paid ? 'Đã hủy · Hoàn tiền mô phỏng' : 'Đơn đã hủy') : o.paid ? 'Đã thanh toán (mô phỏng)' : 'Chưa thanh toán'}</small>
               </div>
               {o.nextActions.length > 0 && (
                 <div className="card demo">

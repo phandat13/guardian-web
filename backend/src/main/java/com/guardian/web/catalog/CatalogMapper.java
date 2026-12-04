@@ -31,7 +31,7 @@ public final class CatalogMapper {
     public static StockInfo stock(Store s, int quantity, Double lat, Double lng) {
         StockLevel level = StockLevel.of(quantity);
         return new StockInfo(s.getId(), s.getName(), s.getArea(), level.name(), level.getLabel(), quantity > 0,
-                s.getAddress(), s.getCity(), s.getDistrict(), Geo.distanceKm(lat, lng, s.getLatitude(), s.getLongitude()));
+                s.getAddress(), s.getCity(), s.getDistrict(), Geo.distanceKm(lat, lng, s.getLatitude(), s.getLongitude()), quantity);
     }
 
     public static StoreDto toStore(Store s) {

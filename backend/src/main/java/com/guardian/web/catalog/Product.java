@@ -55,6 +55,12 @@ public class Product {
     @Column(name = "usage_guide", columnDefinition = "TEXT")
     private String usageGuide;
 
+    @Column(name = "storage_instructions", columnDefinition = "TEXT")
+    private String storage;
+
+    @Column(name = "usage_cautions", columnDefinition = "TEXT")
+    private String cautions;
+
     @Column(name = "default_dose_ml", precision = 4, scale = 1)
     private BigDecimal defaultDoseMl;
 

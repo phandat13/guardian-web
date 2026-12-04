@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { api, money, qs } from '../api/client'
 import { useApp } from '../context/AppContext'
-import { putInRoutine } from '../routineDraft'
-import { parseFree, questions, SKIN_GROUPS } from './advisorData'
+import { questions, SKIN_GROUPS } from './advisorData'
 import Icon from './Icon'
 import ProductArt from './ProductArt'
 import StockBadge from './StockBadge'
@@ -13,11 +12,9 @@ import StockBadge from './StockBadge'
  * 7 câu hỏi -> tối đa 3 gợi ý -> 5 tình huống phân vân.
  * context = sản phẩm đang xem (nếu mở từ trang sản phẩm).
  */
-export default function AdvisorChat({ context, routine, category }) {
+export default function AdvisorChat({ context, category }) {
   const { meta, storeId, store, quickAdd, setCompare, setStorePicker, toast } = useApp()
-  const nav = useNavigate()
   const list = useMemo(() => questions(meta), [meta])
-  // Đến từ một bước routine: nhóm sản phẩm đã biết sẵn nên không hỏi lại
   const initial = () => {
     const c = category && meta.departments.flatMap((d) => d.categories).find((x) => x.code === category)
     return c ? { groups: [{ id: c.code, label: c.name, value: c.code }] } : {}
@@ -30,7 +27,9 @@ export default function AdvisorChat({ context, routine, category }) {
   const [reference, setReference] = useState(null) // sản phẩm khách đang dùng
   const [result, setResult] = useState(null)
   const [thread, setThread] = useState([])
+  const [pendingQuestion, setPendingQuestion] = useState('')
   const [busy, setBusy] = useState(false)
+  const [history, setHistory] = useState([])
   const [free, setFree] = useState('')
   const body = useRef(null)
   const total = list.length
@@ -39,16 +38,18 @@ export default function AdvisorChat({ context, routine, category }) {
   useEffect(() => {
     const el = body.current
     if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
-  }, [step, result, thread, busy, refName])
+  }, [step, result, thread, busy, refName, pendingQuestion])
 
   useEffect(() => {
     if (!refName || refName.length < 2) { setRefHits([]); return }
-    const t = setTimeout(() => api('/api/products/suggest' + qs({ q: refName })).then((r) => setRefHits(r.items)), 250)
-    return () => clearTimeout(t)
+    let alive = true
+    const t = setTimeout(() => api('/api/products/suggest' + qs({ q: refName }))
+      .then((r) => { if (alive) setRefHits(r.items) }).catch(() => { if (alive) setRefHits([]) }), 250)
+    return () => { alive = false; clearTimeout(t) }
   }, [refName])
 
   function reset() {
-    setAnswers(initial()); setStep(0); setDraft([]); setRefName(null); setRefHits([]); setReference(null); setResult(null); setThread([])
+    setAnswers(initial()); setStep(0); setDraft([]); setRefName(null); setRefHits([]); setReference(null); setResult(null); setThread([]); setHistory([]); setFree('')
   }
 
   const values = (a, key) => (a[key] || []).map((x) => x.value)
@@ -101,23 +102,32 @@ export default function AdvisorChat({ context, routine, category }) {
     setDraft((d) => (d.some((x) => x.id === opt.id) ? d.filter((x) => x.id !== opt.id) : [...d, opt]))
   }
 
-  function submitFree(e) {
+  async function submitFree(e) {
     e.preventDefault()
     const text = free.trim()
-    if (!text) return
+    if (busy || !text) return
+    const question = { role: 'user', content: text }
     setFree('')
-    if (refName !== null) { setRefName(text); return }
-    const found = parseFree(text, list)
-    if (!Object.keys(found).length) {
-      say(text, <p>Mình chưa hiểu câu này. Bạn chọn nhanh theo các gợi ý nhé, hoặc hỏi dược sĩ tại cửa hàng.</p>)
-      return
+    setPendingQuestion(text)
+    setBusy(true)
+    try {
+      const reply = await api('/api/advisor/chat', {
+        method: 'POST',
+        body: { message: text, history, productId: (context || result?.items[0]?.product)?.id, storeId },
+      })
+      setHistory([...history, question, { role: 'assistant', content: reply.answer.slice(0, 4000) }].slice(-6))
+      say(text, <>
+        <p className="ai-answer">{reply.answer}</p>
+        {reply.products.map((p) => <Mini key={p.id} p={p} />)}
+        {reply.source === 'catalog' && <small>Trả lời từ danh mục Guardian</small>}
+      </>)
+    } catch (error) {
+      setFree(text)
+      toast(error.message)
+    } finally {
+      setPendingQuestion('')
+      setBusy(false)
     }
-    const next = { ...answers, ...found }
-    setAnswers(next)
-    let i = 0
-    while (i < total && next[list[i].key]) i++
-    if (i >= total) finish(next, reference)
-    else { setStep(i); setDraft([]) }
   }
 
   // ---------------- 5 tình huống ----------------
@@ -160,7 +170,7 @@ export default function AdvisorChat({ context, routine, category }) {
         <li>Tránh dùng cùng lúc nhiều sản phẩm có AHA/BHA hoặc retinol nếu da nhạy cảm.</li>
         <li>Đọc kỹ phần cảnh báo trên nhãn.</li>
       </ul>
-      <p><b>Mình chuyển câu hỏi này cho dược sĩ</b>{store ? ' tại Guardian ' + store.name : ' tại cửa hàng'} (mô phỏng).</p>
+      <p>Bạn có thể hỏi dược sĩ {store ? 'tại Guardian ' + store.name : 'tại cửa hàng'} khi cần kiểm tra hai sản phẩm cụ thể.</p>
     </>
   ))
 
@@ -190,7 +200,7 @@ export default function AdvisorChat({ context, routine, category }) {
   return (
     <div className="chat">
       <div className="chat-body" ref={body} aria-live="polite">
-        <Bot>Chào bạn, mình là trợ lý AI Guardian. Trả lời vài câu hỏi để nhận tối đa 3 gợi ý phù hợp. Không cần đăng nhập.</Bot>
+        <Bot>Hỏi mình về sản phẩm hoặc cách mua hàng. Bạn cũng có thể trả lời các câu hỏi gợi ý để tìm sản phẩm theo nhu cầu.</Bot>
         {context && (
           <Bot>Bạn đang xem <b>{context.name}</b>. Bạn có thể hỏi nhanh bên dưới, hoặc trả lời câu hỏi để mình đối chiếu kỹ hơn.</Bot>
         )}
@@ -200,7 +210,7 @@ export default function AdvisorChat({ context, routine, category }) {
             <Bot>{q.title}</Bot>
             <div className="me">
               <span>{answers[q.key].map((x) => x.label).join(', ')}</span>
-              <button onClick={() => { setStep(i); setDraft(answers[q.key]); setResult(null); setThread([]); setRefName(null); if (q.key === 'reference') setReference(null) }}>Sửa</button>
+              <button onClick={() => { setStep(i); setDraft(answers[q.key]); setResult(null); setThread([]); setHistory([]); setFree(''); setRefName(null); if (q.key === 'reference') setReference(null) }}>Sửa</button>
             </div>
           </div>
         ))}
@@ -219,7 +229,11 @@ export default function AdvisorChat({ context, routine, category }) {
             )}
             {refName !== null && (
               <>
-                <Bot>Nhập tên sản phẩm bạn đang dùng vào ô bên dưới rồi chọn trong danh sách.</Bot>
+                <Bot>
+                  <label className="field">Sản phẩm bạn đang dùng
+                    <input type="search" value={refName} maxLength={120} onChange={(e) => setRefName(e.target.value)} />
+                  </label>
+                </Bot>
                 <div className="opts">
                   {refHits.map((p) => <button key={p.id} className="opt" onClick={() => useReference(p)}>{p.brand} {p.name} {p.volumeLabel}</button>)}
                   <button className="opt" onClick={() => { setRefName(null); finish(answers, null) }}>Bỏ qua</button>
@@ -251,11 +265,10 @@ export default function AdvisorChat({ context, routine, category }) {
                   <ul className="why">{r.reasons.map((x) => <li key={x}>{x}</li>)}</ul>
                   {r.cautions.length > 0 && <ul className="warns">{r.cautions.map((x) => <li key={x}>{x}</li>)}</ul>}
                   <div className="reco-acts">
-                    <button className="btn ghost small" onClick={() => nav('/products/' + r.product.id)}>Xem</button>
+                    <Link className="btn ghost small" to={'/products/' + r.product.id}>Xem</Link>
                     <button className="btn ghost small" disabled={items.length < 2 && !reference}
                       onClick={() => setCompare([r.product.id, reference?.id || items.find((x) => x !== r).product.id])}>So sánh</button>
                     <button className="btn orange small" onClick={() => quickAdd(r.product)}>Thêm vào giỏ</button>
-                    {routine && <button className="btn ghost small" onClick={() => { putInRoutine(r.product, routine); nav('/routine') }}>Chọn cho routine</button>}
                   </div>
                 </div>
               </article>
@@ -270,7 +283,8 @@ export default function AdvisorChat({ context, routine, category }) {
             <Bot>{t.bot}</Bot>
           </div>
         ))}
-        {busy && <Bot><span className="typing"><i /><i /><i /></span></Bot>}
+        {pendingQuestion && <div className="me"><span>{pendingQuestion}</span></div>}
+        {busy && <Bot><span className="typing" role="status" aria-label="Trợ lý đang trả lời"><i /><i /><i /></span></Bot>}
       </div>
 
       {subject && (
@@ -280,11 +294,11 @@ export default function AdvisorChat({ context, routine, category }) {
       )}
 
       <form className="composer" onSubmit={submitFree}>
-        <input value={refName !== null ? refName : free} aria-label="Nhập tin nhắn"
-          placeholder={refName !== null ? 'Tên sản phẩm bạn đang dùng…' : 'Nhập câu hỏi, ví dụ: da dầu mụn dưới 300k'}
-          onChange={(e) => (refName !== null ? setRefName(e.target.value) : setFree(e.target.value))} />
-        <button aria-label="Gửi"><Icon name="send" /></button>
-        <button type="button" aria-label="Làm lại từ đầu" onClick={reset}><Icon name="refresh" /></button>
+        <input value={free} maxLength={1000} aria-label="Nhập tin nhắn"
+          placeholder="Hỏi tự do về sản phẩm hoặc mua hàng…"
+          onChange={(e) => setFree(e.target.value)} />
+        <button aria-label="Gửi" disabled={busy || !free.trim()}><Icon name="send" /></button>
+        <button type="button" aria-label="Làm lại từ đầu" disabled={busy} onClick={reset}><Icon name="refresh" /></button>
       </form>
     </div>
   )

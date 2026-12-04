@@ -35,29 +35,3 @@ export const questions = (meta) => [
   { key: 'reference', title: 'Bạn có muốn mình tham khảo sản phẩm đang dùng để đề xuất phù hợp hơn?',
     options: [o('name', 'Có, nhập tên sản phẩm'), o('photo', 'Có, tải ảnh sản phẩm'), o('no', 'Không, đề xuất theo nhu cầu hiện tại')] },
 ]
-
-const fold = (s) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replaceAll('đ', 'd')
-
-/** Hiểu câu gõ tự do đơn giản: "da dầu, hay nổi mụn, dưới 300k". */
-export function parseFree(text, qs) {
-  const t = fold(text)
-  const found = {}
-  const pick = (qi, id) => qs[qi].options.find((x) => x.id === id)
-  const skin = [['nhay cam', 'SENSITIVE'], ['hon hop', 'COMBINATION'], ['da dau', 'OILY'], ['da kho', 'DRY'], ['da thuong', 'NORMAL']].find(([w]) => t.includes(w))
-  if (skin) found.skin = [pick(0, skin[1])]
-  const concerns = [['mun', 'acne'], ['tham', 'mark'], ['thieu am', 'dehydrated'], ['bong troc', 'flaky'], ['khong deu mau', 'uneven'], ['xin', 'dull'], ['lo chan long', 'pores'], ['lao hoa', 'aging'], ['kich ung', 'irritated']]
-    .filter(([w]) => t.includes(w)).map(([, id]) => pick(1, id))
-  if (concerns.length) found.concerns = concerns
-  const types = [['tay trang', 'MAKEUP_REMOVER', 'Tẩy trang'], ['rua mat', 'CLEANSER', 'Sữa rửa mặt'], ['toner', 'TONER', 'Toner'],
-    ['serum', 'SERUM', 'Serum'], ['kem duong', 'MOISTURIZER', 'Kem dưỡng'], ['chong nang', 'SUNSCREEN', 'Chống nắng'], ['mat na', 'MASK', 'Mặt nạ']]
-    .filter(([w]) => new RegExp('\\b' + w + '\\b').test(t)).map(([, id, label]) => ({ id, label, value: id }))
-  if (types.length) found.groups = types
-  const m = t.match(/(?:duoi|toi da|khoang)\s*(\d+[.,]?\d*)\s*(k|nghin|ngan|tr|trieu)?|(\d+[.,]?\d*)\s*(k|tr|trieu)\b/)
-  if (m) {
-    const n = parseFloat((m[1] || m[3]).replace(',', '.'))
-    const unit = m[2] || m[4]
-    const max = Math.round(unit?.startsWith('tr') ? n * 1_000_000 : n < 10000 ? n * 1000 : n)
-    found.budget = [{ id: 'free', label: 'Tối đa ' + max.toLocaleString('vi-VN') + 'đ', value: [null, max] }]
-  }
-  return found
-}

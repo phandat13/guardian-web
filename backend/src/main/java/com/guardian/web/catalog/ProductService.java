@@ -29,7 +29,8 @@ public class ProductService {
 
     /** Quét mã vạch trên app -> mở đúng trang sản phẩm. */
     public ProductDetail byBarcode(String barcode, Long storeId) {
-        Product p = productRepo.findByBarcode(barcode).filter(Product::isActive)
+        Product p = productRepo.findByBarcode(barcode).or(() -> productRepo.findBySku(barcode))
+                .or(() -> productRepo.findBySku("GDN-" + barcode)).filter(Product::isActive)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND,
                         "BARCODE_NOT_FOUND", "Không tìm thấy sản phẩm cho mã vạch này. Bạn có thể tìm thủ công."));
         return buildDetail(p, storeId);
@@ -98,10 +99,10 @@ public class ProductService {
         ProductCard card = toCards(List.of(p), storeId).get(0);
         List<String> benefits = p.getBenefits() != null
                 ? Arrays.stream(p.getBenefits().split("\n")).filter(s -> !s.isBlank()).toList()
-                : p.getConcerns().stream().map(c -> "Hỗ trợ: " + c.getName()).toList();
+                : List.of();
         return new ProductDetail(card, p.getBarcode(), p.getSourceUrl(), p.getDescription(), benefits,
                 p.getKeyIngredients(), extras.ingredients(p.getKeyIngredients()), p.getUsageGuide(),
-                p.getDefaultDoseMl(), p.getDefaultTimesPerDay(),
+                p.getStorage(), p.getCautions(), p.getDefaultDoseMl(), p.getDefaultTimesPerDay(),
                 p.getOrigin(), p.getMadeIn(), p.getShelfLife(), p.getFeatures(),
                 toCards(variants, storeId), extras.promotions(p.getId()), toCards(pairs, storeId),
                 extras.ratingCounts(p.getId()), toCards(related, storeId));

@@ -53,11 +53,22 @@ public class CartService {
     }
 
     public CartDto addItem(String cartId, AddItem req) {
-        Cart cart = load(cartId);
+        Cart cart = loadForUpdate(cartId);
+        if (req.deliveryMode() != null) cart.setDeliveryMode(req.deliveryMode());
+        addItem(cart, req);
+        touch(cart);
+        return toDto(cart);
+    }
+
+    private void addItem(Cart cart, AddItem req) {
         Product product = productRepo.findById(req.productId())
                 .filter(Product::isActive)
                 .orElseThrow(() -> ApiException.notFound("Sản phẩm"));
         int qty = req.quantity() == null ? 1 : req.quantity();
+        int inCart = cart.getItems().stream()
+                .filter(i -> i.getProduct().getId().equals(product.getId()))
+                .mapToInt(CartItem::getQuantity).findFirst().orElse(0);
+        requireStock(cart, product, Math.min(20, inCart + qty));
         cart.getItems().stream()
                 .filter(i -> i.getProduct().getId().equals(product.getId()))
                 .findFirst()
@@ -70,26 +81,26 @@ public class CartService {
                             item.setQuantity(qty);
                             cart.getItems().add(item);
                         });
-        touch(cart);
-        return toDto(cart);
     }
 
     /** "Thường mua cùng nhau": thêm nhiều sản phẩm trong một lần, lỗi thì không thêm món nào. */
     public CartDto addItems(String cartId, List<Long> productIds) {
-        CartDto dto = null;
-        for (Long id : productIds) dto = addItem(cartId, new AddItem(id, 1));
-        return dto;
+        Cart cart = loadForUpdate(cartId);
+        for (Long id : productIds) addItem(cart, new AddItem(id, 1, null));
+        touch(cart);
+        return toDto(cart);
     }
 
     /** quantity = 0 nghĩa là xóa khỏi giỏ. */
     public CartDto updateQuantity(String cartId, Long productId, int quantity) {
-        Cart cart = load(cartId);
+        Cart cart = loadForUpdate(cartId);
         CartItem item = cart.getItems().stream()
                 .filter(i -> i.getProduct().getId().equals(productId))
                 .findFirst().orElseThrow(() -> ApiException.notFound("Sản phẩm trong giỏ"));
         if (quantity <= 0) cart.getItems().remove(item);
         else {
             if (!item.getProduct().isActive()) throw ApiException.badRequest("PRODUCT_RETIRED", "Sản phẩm đã được gỡ khỏi danh mục. Vui lòng xóa khỏi giỏ.");
+            if (quantity > item.getQuantity()) requireStock(cart, item.getProduct(), quantity);
             item.setQuantity(quantity);
         }
         touch(cart);
@@ -97,7 +108,7 @@ public class CartService {
     }
 
     public CartDto updateDelivery(String cartId, UpdateDelivery req) {
-        Cart cart = load(cartId);
+        Cart cart = loadForUpdate(cartId);
         cart.setDeliveryMode(req.mode());
         if (req.storeId() != null) {
             cart.setStore(storeRepo.findById(req.storeId()).orElseThrow(() -> ApiException.notFound("Cửa hàng")));
@@ -108,14 +119,14 @@ public class CartService {
 
     /** Bỏ chọn cửa hàng nhận (khách muốn chọn lại hoặc chưa quyết định). */
     public CartDto clearStore(String cartId) {
-        Cart cart = load(cartId);
+        Cart cart = loadForUpdate(cartId);
         cart.setStore(null);
         touch(cart);
         return toDto(cart);
     }
 
     public CartDto applyVoucher(String cartId, String code) {
-        Cart cart = load(cartId);
+        Cart cart = loadForUpdate(cartId);
         Voucher v = voucherRepo.findById(code.trim().toUpperCase(Locale.ROOT))
                 .filter(Voucher::isActive)
                 .orElseThrow(() -> ApiException.badRequest("VOUCHER_INVALID", "Mã ưu đãi không tồn tại hoặc đã hết hạn"));
@@ -125,7 +136,7 @@ public class CartService {
     }
 
     public CartDto removeVoucher(String cartId) {
-        Cart cart = load(cartId);
+        Cart cart = loadForUpdate(cartId);
         cart.setVoucher(null);
         touch(cart);
         return toDto(cart);
@@ -133,7 +144,7 @@ public class CartService {
 
     /** Gọi khi đăng nhập OTP thành công: giỏ vãng lai trở thành giỏ của thành viên. */
     public void attachToCustomer(String cartId, Customer customer) {
-        cartRepo.findById(cartId).ifPresent(cart -> {
+        cartRepo.findForUpdate(cartId).ifPresent(cart -> {
             cart.setCustomer(customerRepo.getReferenceById(customer.getId()));
             touch(cart);
         });
@@ -178,6 +189,19 @@ public class CartService {
         }
         int fee = cart.getDeliveryMode() == DeliveryMode.DELIVERY && !cart.getItems().isEmpty() ? shippingFee : 0;
         return new Pricing(subtotal, discount, fee, subtotal - discount + fee, discount > 0 ? v : null);
+    }
+
+    private void requireStock(Cart cart, Product product, int quantity) {
+        if (cart.getDeliveryMode() != DeliveryMode.PICKUP || cart.getStore() == null) return;
+        int available = inventoryRepo.find(cart.getStore().getId(), product.getId()).map(Inventory::getQuantity).orElse(0);
+        if (quantity > available) {
+            throw ApiException.badRequest("OUT_OF_STOCK", "Cửa hàng còn " + available + " sản phẩm «"
+                    + product.getName() + "». Hãy giảm số lượng, đổi cửa hàng hoặc chọn giao tận nơi.");
+        }
+    }
+
+    public Cart loadForUpdate(String cartId) {
+        return cartRepo.findForUpdate(cartId).orElseThrow(() -> ApiException.notFound("Giỏ hàng"));
     }
 
     public Cart load(String cartId) {

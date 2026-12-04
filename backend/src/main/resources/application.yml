@@ -25,6 +25,10 @@ spring:
     default-property-inclusion: non_null
 
 app:
+  ai:
+    api-key: ${GUARDIAN_AI_API_KEY:${OPENAI_API_KEY:}}
+    base-url: ${GUARDIAN_AI_BASE_URL:https://api.openai.com/v1}
+    model: ${GUARDIAN_AI_MODEL:gpt-4o-mini}
   cors-origins: ${APP_CORS_ORIGINS:http://localhost:5173}
   otp:
     dev-mode: true              # true = trả mã OTP trong response (giả lập, KHÔNG dùng khi chạy thật)

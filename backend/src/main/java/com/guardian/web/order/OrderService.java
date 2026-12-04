@@ -58,7 +58,7 @@ public class OrderService {
             List.of(OrderStatus.RECEIVED, OrderStatus.PREPARING, OrderStatus.SHIPPING, OrderStatus.COMPLETED);
 
     public OrderDto place(PlaceOrder req, Customer customer) {
-        Cart cart = cartService.load(req.cartId());
+        Cart cart = cartService.loadForUpdate(req.cartId());
         if (cart.getItems().isEmpty()) throw ApiException.badRequest("CART_EMPTY", "Giỏ đang trống");
         if (cart.getItems().stream().anyMatch(item -> !item.getProduct().isActive()))
             throw ApiException.badRequest("PRODUCT_RETIRED", "Vui lòng xóa sản phẩm đã gỡ khỏi giỏ trước khi thanh toán.");
@@ -73,9 +73,18 @@ public class OrderService {
         if (!pickup && req.paymentMethod() == PaymentMethod.PAY_AT_STORE)
             throw ApiException.badRequest("PAYMENT_INVALID", "Giao tận nơi: chọn COD hoặc thanh toán online");
 
+        CartService.Pricing pricing = cartService.price(cart);
+        boolean online = req.paymentMethod() == PaymentMethod.ONLINE_MOCK;
+        if (online) {
+            if (req.paymentChannel() == null || !"123456".equals(req.demoConfirmation()))
+                throw ApiException.badRequest("PAYMENT_CONFIRMATION", "Vui lòng xác nhận tại cổng thanh toán mô phỏng.");
+            if (!Objects.equals(req.expectedTotal(), pricing.total()))
+                throw ApiException.badRequest("PAYMENT_TOTAL_CHANGED", "Tổng tiền đã thay đổi. Vui lòng kiểm tra và xác nhận lại.");
+        }
+
         // Click & Collect: kiểm tra + giữ hàng tại cửa hàng (khóa dòng tồn kho)
         if (pickup) {
-            for (CartItem item : cart.getItems()) {
+            for (CartItem item : cart.getItems().stream().sorted(Comparator.comparing(i -> i.getProduct().getId())).toList()) {
                 Inventory inv = inventoryRepo.findForUpdate(cart.getStore().getId(), item.getProduct().getId())
                         .orElse(null);
                 if (inv == null || inv.getQuantity() < item.getQuantity()) {
@@ -86,8 +95,6 @@ public class OrderService {
                 inv.setQuantity(inv.getQuantity() - item.getQuantity());
             }
         }
-
-        CartService.Pricing pricing = cartService.price(cart);
 
         CustomerOrder order = new CustomerOrder();
         order.setCode(newCode());
@@ -102,7 +109,8 @@ public class OrderService {
         order.setEmail(blankToNull(req.email()));
         order.setPickupPersonName(pickup ? blankToNull(req.pickupPersonName()) : null);
         order.setPickupPersonPhone(pickup ? blankToNull(req.pickupPersonPhone()) : null);
-        order.setPaid(req.paymentMethod() == PaymentMethod.ONLINE_MOCK); // giả lập: online luôn thành công
+        order.setPaymentChannel(online ? req.paymentChannel() : null);
+        order.setPaid(online);
         order.setSubtotal(pricing.subtotal());
         order.setDiscount(pricing.discount());
         order.setFee(pricing.fee());
@@ -121,7 +129,7 @@ public class OrderService {
             oi.setQuantity(ci.getQuantity());
             order.getItems().add(oi);
         }
-        changeStatus(order, OrderStatus.RECEIVED, "Guardian đã tiếp nhận đơn hàng");
+        changeStatus(order, OrderStatus.RECEIVED, online ? "Đã xác nhận thanh toán mô phỏng" : "Guardian đã tiếp nhận đơn hàng");
         orderRepo.save(order);
 
         // Đặt xong -> làm trống giỏ (giữ cart id để khách tiếp tục mua)
@@ -155,7 +163,7 @@ public class OrderService {
      * Khi tới READY_FOR_PICKUP mới sinh mã nhận + hạn giữ hàng -> chỉ lúc này mới báo khách đến.
      */
     public OrderDto advance(String code) {
-        CustomerOrder order = orderRepo.findByCode(code).orElseThrow(() -> ApiException.notFound("Đơn hàng"));
+        CustomerOrder order = orderRepo.findForUpdate(code).orElseThrow(() -> ApiException.notFound("Đơn hàng"));
         if (order.getIssueProductId() != null)
             throw ApiException.badRequest("ISSUE_PENDING", "Đơn đang chờ khách chọn phương án cho sản phẩm hết hàng");
         List<OrderStatus> flow = order.getDeliveryMode() == DeliveryMode.PICKUP ? PICKUP_FLOW : DELIVERY_FLOW;
@@ -178,7 +186,7 @@ public class OrderService {
     }
 
     public OrderDto cancel(String code, String phone, Customer customer) {
-        CustomerOrder order = orderRepo.findByCode(code).orElseThrow(() -> ApiException.notFound("Đơn hàng"));
+        CustomerOrder order = orderRepo.findForUpdate(code).orElseThrow(() -> ApiException.notFound("Đơn hàng"));
         boolean owner = customer != null && order.getCustomer() != null
                 && order.getCustomer().getId().equals(customer.getId());
         if (!owner && (phone == null || !phone.equals(order.getPhone()))) throw ApiException.notFound("Đơn hàng");
@@ -196,7 +204,7 @@ public class OrderService {
 
     /** DEMO cho nhân viên: báo một món bị thiếu khi soạn đơn nhận tại cửa hàng. */
     public OrderDto reportShortage(String code, Long productId) {
-        CustomerOrder order = orderRepo.findByCode(code).orElseThrow(() -> ApiException.notFound("Đơn hàng"));
+        CustomerOrder order = orderRepo.findForUpdate(code).orElseThrow(() -> ApiException.notFound("Đơn hàng"));
         if (order.getDeliveryMode() != DeliveryMode.PICKUP
                 || (order.getStatus() != OrderStatus.RECEIVED && order.getStatus() != OrderStatus.PREPARING))
             throw ApiException.badRequest("ISSUE_NOT_ALLOWED", "Chỉ báo thiếu hàng khi đơn nhận tại cửa hàng đang được soạn");
@@ -214,7 +222,7 @@ public class OrderService {
 
     /** Khách chọn phương án; chỉ xác nhận sau khi giữ được hàng. */
     public OrderDto resolveIssue(String code, String phone, Customer customer, ResolveIssue req) {
-        CustomerOrder order = orderRepo.findByCode(code).orElseThrow(() -> ApiException.notFound("Đơn hàng"));
+        CustomerOrder order = orderRepo.findForUpdate(code).orElseThrow(() -> ApiException.notFound("Đơn hàng"));
         requireAccess(order, phone, customer);
         Long missingId = order.getIssueProductId();
         if (missingId == null) throw ApiException.badRequest("NO_ISSUE", "Đơn không có sản phẩm cần xử lý");
@@ -276,7 +284,7 @@ public class OrderService {
     /** Trả hàng đã giữ về kho; món đã báo thiếu thì không cộng lại. */
     private void releaseStock(CustomerOrder order) {
         if (order.getDeliveryMode() != DeliveryMode.PICKUP || order.getStore() == null) return;
-        for (OrderItem oi : order.getItems()) {
+        for (OrderItem oi : order.getItems().stream().sorted(Comparator.comparing(i -> i.getProduct().getId())).toList()) {
             if (oi.getProduct().getId().equals(order.getIssueProductId())) continue;
             inventoryRepo.findForUpdate(order.getStore().getId(), oi.getProduct().getId())
                     .ifPresent(inv -> inv.setQuantity(inv.getQuantity() + oi.getQuantity()));
@@ -333,8 +341,10 @@ public class OrderService {
 
         List<StatusStep> timeline = new ArrayList<>();
         if (o.getStatus() == OrderStatus.CANCELLED) {
-            timeline.add(new StatusStep(OrderStatus.RECEIVED.name(), OrderStatus.RECEIVED.getLabel(), true, false,
-                    reachedAt.get(OrderStatus.RECEIVED)));
+            for (OrderStatus step : flow) {
+                if (reachedAt.containsKey(step))
+                    timeline.add(new StatusStep(step.name(), step.getLabel(), true, false, reachedAt.get(step)));
+            }
             timeline.add(new StatusStep(OrderStatus.CANCELLED.name(), OrderStatus.CANCELLED.getLabel(), true, true,
                     reachedAt.get(OrderStatus.CANCELLED)));
         } else {
@@ -367,7 +377,7 @@ public class OrderService {
 
         return new OrderDto(o.getCode(), o.getStatus().name(), o.getStatus().getLabel(), o.getDeliveryMode(),
                 o.getStore() == null ? null : CatalogMapper.toStore(o.getStore()),
-                o.getRecipientName(), masked, o.getAddress(), o.getPickupPersonName(), o.getPaymentMethod(), o.isPaid(),
+                o.getRecipientName(), masked, o.getAddress(), o.getPickupPersonName(), o.getPaymentMethod(), o.getPaymentChannel(), o.isPaid(),
                 o.getSubtotal(), o.getDiscount(), o.getFee(), o.getTotal(), o.getVoucherCode(),
                 // Mã nhận CHỈ hiện khi đơn đã sẵn sàng
                 o.getStatus() == OrderStatus.READY_FOR_PICKUP ? o.getPickupCode() : null,
@@ -377,7 +387,9 @@ public class OrderService {
                         i.getProduct().getSku(), i.getVolumeMl(), i.getProduct().getVolumeLabel(), i.getProduct().getBrand(),
                         i.getProduct().getCategory().name(), i.getProduct().getImageUrl(), i.getProduct().getTint(),
                         i.getUnitPrice(), i.getQuantity(), i.getUnitPrice() * i.getQuantity())).toList(),
-                timeline, actions, issueOf(o), notification, SAFETY_NOTICE);
+                timeline, o.getHistory().stream().map(h -> new OrderEvent(h.getStatus().name(), h.getStatus().getLabel(),
+                        h.getNote(), h.getCreatedAt())).toList(),
+                actions, issueOf(o), notification, SAFETY_NOTICE);
     }
 
     private StockIssue issueOf(CustomerOrder o) {

@@ -7,7 +7,8 @@ import ProductArt from './ProductArt'
 import StockBadge from './StockBadge'
 
 export default function ProductCard({ p, badge }) {
-  const { quickAdd, store } = useApp()
+  const { quickAdd, store, cart } = useApp()
+  const outAtPickup = cart?.deliveryMode === 'PICKUP' && p.stock && !p.stock.available
   return (
     <article className="pcard">
       <Link to={'/products/' + p.id} className="pcard-link">
@@ -26,8 +27,8 @@ export default function ProductCard({ p, badge }) {
         <span className="member-line">{p.memberPrice ? <>Giá Hội Cam <b>{money(p.memberPrice)}</b></> : null}</span>
         {p.stock && <span className="card-stock"><StockBadge stock={p.stock} /> <small>tại {store?.name}</small></span>}
       </Link>
-      <button className="btn orange pill block" disabled={p.stock && !p.stock.available} onClick={() => quickAdd(p)}>
-        {p.stock && !p.stock.available ? 'Hết hàng tại cửa hàng' : 'Thêm vào giỏ'}
+      <button className="btn orange pill block" disabled={!cart || outAtPickup} onClick={() => quickAdd(p)}>
+        {outAtPickup ? 'Hết hàng tại cửa hàng' : 'Thêm vào giỏ'}
       </button>
     </article>
   )

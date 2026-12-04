@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, money } from '../api/client'
 import AccountNav from '../components/AccountNav'
@@ -12,11 +12,23 @@ const mask = (s) => (s && s.length > 6 ? s.slice(0, 3) + '****' + s.slice(-3) : 
 /** Thông tin tài khoản Hội Cam (bấm "Chào, ..." ở header sẽ vào đây). */
 export default function Account() {
   const { customer, requireLogin, setCustomer, wishlist, toggleWish, toast, cart, store, logout } = useApp()
+  const barcode = useRef(null)
+  const memberId = customer ? 'GDN' + String(customer.id).padStart(10, '0') : null
   const [orders, setOrders] = useState(null)
   const [wished, setWished] = useState([])
   const [name, setName] = useState('')
   const [saving, setSaving] = useState(false)
 
+  useEffect(() => {
+    if (!memberId) return
+    let alive = true
+    import('jsbarcode').then(({ default: JsBarcode }) => {
+      if (alive && barcode.current) JsBarcode(barcode.current, memberId, {
+        format: 'CODE128', displayValue: false, height: 52, width: 2, margin: 10,
+      })
+    })
+    return () => { alive = false }
+  }, [memberId])
   useEffect(() => { setName(customer?.fullName || '') }, [customer])
   useEffect(() => {
     if (customer) api('/api/orders/me').then(setOrders).catch(() => setOrders([]))
@@ -51,7 +63,7 @@ export default function Account() {
             <div className="card join-card">
               <div>
                 <h3>Bạn chưa đăng nhập Hội Cam</h3>
-                <p>Đăng nhập bằng số điện thoại, Zalo hoặc email (OTP) để xem thông tin tài khoản, dùng giá thành viên và mã HOICAM33, lưu routine và lịch nhắc mua lại.</p>
+                <p>Đăng nhập bằng số điện thoại, Zalo hoặc email (OTP) để xem thông tin tài khoản, dùng giá thành viên và mã HOICAM33, lưu lịch nhắc mua lại.</p>
                 <div className="chiprow">
                   <button className="btn orange" onClick={() => requireLogin()}>Đăng nhập / Đăng ký</button>
                   <Link to="/account/orders" className="btn ghost">Tra cứu đơn không cần đăng nhập</Link>
@@ -71,12 +83,20 @@ export default function Account() {
                   <b>{customer.fullName || 'Bạn chưa đặt tên'}</b>
                   <span>{customer.phone ? 'SĐT ' + mask(customer.phone) : customer.email}</span>
                 </div>
-                <div className="member-stats">
-                  <Link to="/account/orders"><b>{orders ? orders.length : '…'}</b><span>Đơn hàng</span></Link>
-                  <Link to="/account/orders"><b>{active.length}</b><span>Đang xử lý</span></Link>
-                  <Link to="/voucher"><b>{vouchers}</b><span>Voucher dùng được</span></Link>
-                  <a href="#yeu-thich"><b>{wishlist.length}</b><span>Yêu thích</span></a>
-                </div>
+              </div>
+
+              <section className="card member-barcode">
+                <h3>Mã tích điểm Hội Cam</h3>
+                <svg ref={barcode} role="img" aria-label={`Mã vạch thành viên ${memberId}`} />
+                <b>{memberId}</b>
+                <small>Xuất trình mã khi mua tại quầy · Thẻ thành viên bản mẫu</small>
+              </section>
+
+              <div className="member-stats">
+                <Link to="/account/orders"><b>{orders ? orders.length : '…'}</b><span>Đơn hàng</span></Link>
+                <Link to="/account/orders"><b>{active.length}</b><span>Đang xử lý</span></Link>
+                <Link to="/voucher"><b>{vouchers}</b><span>Voucher dùng được</span></Link>
+                <a href="#yeu-thich"><b>{wishlist.length}</b><span>Yêu thích</span></a>
               </div>
 
               <form className="card" onSubmit={save}>
@@ -110,7 +130,7 @@ export default function Account() {
           )}
 
           <div className="shortcut-grid">
-            {[['/account/orders', 'box', 'Đơn hàng'], ['/voucher', 'ticket', 'Voucher'], ['/routine', 'list', 'Routine'],
+            {[['/account/orders', 'box', 'Đơn hàng'], ['/voucher', 'ticket', 'Voucher'],
               ['/refill', 'clock', 'Nhắc mua lại'], ['/stores', 'pin', store ? 'Guardian ' + store.name : 'Chọn cửa hàng'], ['/hoi-cam', 'tag', 'Ưu đãi Hội Cam']]
               .map(([to, icon, label]) => <Link key={to} to={to}><span><Icon name={icon} size={22} /></span>{label}</Link>)}
           </div>

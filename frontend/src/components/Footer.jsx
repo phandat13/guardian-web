@@ -33,7 +33,6 @@ export default function Footer() {
           <Link to="/account/orders">Tra cứu đơn hàng</Link>
           <Link to="/voucher">Cổng voucher</Link>
           <button onClick={() => openAdvisor()}>Trợ lý AI Beauty Advisor</button>
-          <Link to="/routine">Routine của tôi</Link>
           <Link to="/refill">Nhắc mua lại</Link>
         </div>
         <div>

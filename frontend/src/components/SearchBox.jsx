@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { api, money, qs, readList } from '../api/client'
 import { useApp } from '../context/AppContext'
+import CodeScanner from './CodeScanner'
 import Icon from './Icon'
 import ProductArt from './ProductArt'
 import StockBadge from './StockBadge'
@@ -13,6 +14,8 @@ export default function SearchBox() {
   const { storeId, recordSearch } = useApp()
   const nav = useNavigate()
   const location = useLocation()
+  const [scanner, setScanner] = useState(false)
+  const closeScanner = useCallback(() => setScanner(false), [])
   const [q, setQ] = useState('')
   const [open, setOpen] = useState(false)
   const [suggestion, setSuggestion] = useState(null)
@@ -59,12 +62,15 @@ export default function SearchBox() {
   const recent = readList('gdn_q')
 
   return (
+    <>
     <form ref={wrap} className="searchbox" onSubmit={(e) => { e.preventDefault(); go(q) }}>
       <button className="searchbtn" aria-label="Tìm kiếm"><Icon name="search" /></button>
       <input aria-label="Tìm sản phẩm" autoComplete="off" value={q} placeholder="Tìm sản phẩm, thương hiệu…"
         role="combobox" aria-expanded={open}
         onChange={(e) => { setQ(e.target.value); setOpen(true); setActive(-1) }}
         onFocus={() => setOpen(true)} onKeyDown={onKey} />
+
+      <button type="button" className="scan-trigger" aria-label="Quét QR hoặc mã vạch" onClick={() => { setOpen(false); setScanner(true) }}><Icon name="scan" size={22} /></button>
 
       {open && (
         <div className="suggest" role="listbox">
@@ -96,5 +102,7 @@ export default function SearchBox() {
         </div>
       )}
     </form>
+    {scanner && <CodeScanner onClose={closeScanner} onProduct={(id) => { closeScanner(); openProduct(id) }} />}
+    </>
   )
 }

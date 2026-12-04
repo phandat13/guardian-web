@@ -12,6 +12,13 @@ public class AdvisorController {
 
     private final AdvisorService advisorService;
 
+    private final AdvisorChatService chatService;
+
+    @PostMapping("/chat")
+    public AdvisorChatService.Reply chat(@Valid @RequestBody AdvisorChatService.Question question) {
+        return chatService.ask(question);
+    }
+
     @PostMapping("/recommend")
     public RecommendResponse recommend(@Valid @RequestBody RecommendRequest req) {
         return advisorService.recommend(req);

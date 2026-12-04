@@ -54,6 +54,9 @@ public class CustomerOrder {
     @Enumerated(EnumType.STRING)
     @Column(name = "payment_method")
     private PaymentMethod paymentMethod;
+    @Enumerated(EnumType.STRING)
+    @Column(name = "payment_channel")
+    private PaymentChannel paymentChannel;
     private boolean paid;
 
     private int subtotal;

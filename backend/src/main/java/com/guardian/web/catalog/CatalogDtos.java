@@ -12,7 +12,7 @@ public final class CatalogDtos {
     public record Option(String code, String name) {}
 
     public record StockInfo(Long storeId, String storeName, String area, String level, String label, boolean available,
-                            String address, String city, String district, Double distanceKm) {}
+                            String address, String city, String district, Double distanceKm, int quantity) {}
 
     public record ProductCard(Long id, String sku, String brand, String name, String productType,
                               String category, String department, int volumeMl, String volumeLabel, boolean liquidVolume,
@@ -29,6 +29,7 @@ public final class CatalogDtos {
     /** ratingCounts: số đánh giá theo 1..5 sao. */
     public record ProductDetail(ProductCard product, String barcode, String sourceUrl, String description, List<String> benefits,
                                 String keyIngredients, List<IngredientInfo> ingredients, String usageGuide,
+                                String storage, String cautions,
                                 BigDecimal defaultDoseMl, int defaultTimesPerDay,
                                 String origin, String madeIn, String shelfLife, String features,
                                 List<ProductCard> variants, List<PromotionDto> promotions,
