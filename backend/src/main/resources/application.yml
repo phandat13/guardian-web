@@ -2,6 +2,8 @@ server:
   port: 8080
 
 spring:
+  config:
+    import: "optional:file:./.env[.properties],optional:file:../.env[.properties]"
   application:
     name: guardian-web
   datasource:
@@ -26,6 +28,8 @@ spring:
 
 app:
   ai:
+    gemini-api-key: ${GEMINI_API_KEY:}
+    gemini-model: ${GUARDIAN_GEMINI_MODEL:gemini-3.1-flash-lite}
     api-key: ${GUARDIAN_AI_API_KEY:${OPENAI_API_KEY:}}
     base-url: ${GUARDIAN_AI_BASE_URL:https://api.openai.com/v1}
     model: ${GUARDIAN_AI_MODEL:gpt-4o-mini}

@@ -14,14 +14,22 @@ public class AdvisorController {
 
     private final AdvisorChatService chatService;
 
+    @GetMapping("/status")
+    public AdvisorChatService.ProviderStatus status() {
+        return chatService.status();
+    }
+
     @PostMapping("/chat")
     public AdvisorChatService.Reply chat(@Valid @RequestBody AdvisorChatService.Question question) {
         return chatService.ask(question);
     }
 
     @PostMapping("/recommend")
-    public RecommendResponse recommend(@Valid @RequestBody RecommendRequest req) {
-        return advisorService.recommend(req);
+    public RecommendResponse recommend(@Valid @RequestBody RecommendRequest req,
+                                       @RequestParam(defaultValue = "false") boolean explain) {
+        var result = advisorService.recommend(req);
+        if (!explain) return result;
+        return new RecommendResponse(result.summary(), result.items(), result.notes(), chatService.explain(result, req.storeId()));
     }
 
     @PostMapping("/compare")

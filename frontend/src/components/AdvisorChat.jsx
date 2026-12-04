@@ -7,12 +7,15 @@ import Icon from './Icon'
 import ProductArt from './ProductArt'
 import StockBadge from './StockBadge'
 
-/**
- * Trợ lý AI Guardian (rule-based, dạng có khung). Không cần đăng nhập.
- * 7 câu hỏi -> tối đa 3 gợi ý -> 5 tình huống phân vân.
- * context = sản phẩm đang xem (nếu mở từ trang sản phẩm).
- */
-export default function AdvisorChat({ context, category }) {
+const PROVIDER_STATUS_TEXT = {
+  not_configured: 'Chưa cấu hình API AI',
+  auth_failed: 'Nhà cung cấp từ chối khóa API',
+  rate_limited: 'API AI đang bị giới hạn lượt gọi',
+  unavailable: 'API AI tạm thời không phản hồi',
+  busy: 'Trợ lý đang bận',
+}
+
+export default function AdvisorChat({ context, category, active = true }) {
   const { meta, storeId, store, quickAdd, setCompare, setStorePicker, toast } = useApp()
   const list = useMemo(() => questions(meta), [meta])
   const initial = () => {
@@ -31,9 +34,25 @@ export default function AdvisorChat({ context, category }) {
   const [busy, setBusy] = useState(false)
   const [history, setHistory] = useState([])
   const [free, setFree] = useState('')
+  const [provider, setProvider] = useState(null)
+  const [providerStatus, setProviderStatus] = useState(null)
   const body = useRef(null)
   const total = list.length
   const done = step >= total
+  const questionNumber = Math.min(step + 1, total)
+  const providerText = PROVIDER_STATUS_TEXT[providerStatus]
+    || (providerStatus === 'connected' ? `Đã kết nối ${provider?.provider || 'AI'}`
+      : provider?.configured ? `API ${provider.provider} đã cấu hình`
+      : provider ? PROVIDER_STATUS_TEXT.not_configured : null)
+
+  useEffect(() => {
+    if (!active) return
+    let alive = true
+    api('/api/advisor/status')
+      .then((data) => { if (alive) setProvider(data) })
+      .catch(() => {})
+    return () => { alive = false }
+  }, [active])
 
   useEffect(() => {
     const el = body.current
@@ -54,10 +73,10 @@ export default function AdvisorChat({ context, category }) {
 
   const values = (a, key) => (a[key] || []).map((x) => x.value)
 
-  function request(a, override = {}) {
+  function request(a, override = {}, explain = false) {
     const [min, max] = a.budget?.[0]?.value || [null, null]
     const categories = [...new Set(values(a, 'groups').flatMap((g) => SKIN_GROUPS[g] || [g]))]
-    return api('/api/advisor/recommend', {
+    return api('/api/advisor/recommend' + qs({ explain }), {
       method: 'POST',
       body: {
         skinType: a.skin?.[0]?.value || 'UNKNOWN',
@@ -73,7 +92,9 @@ export default function AdvisorChat({ context, category }) {
   async function finish(a, ref) {
     setStep(total); setBusy(true)
     try {
-      setResult(await request(a, ref ? { excludeId: ref.id } : {}))
+      const recommendation = await request(a, ref ? { excludeId: ref.id } : {}, true)
+      setResult(recommendation)
+      if (recommendation.aiExplanation) setProviderStatus(recommendation.aiExplanation.providerStatus)
     } catch (e) { toast(e.message) } finally { setBusy(false) }
   }
 
@@ -85,7 +106,7 @@ export default function AdvisorChat({ context, category }) {
       toast('Bản mẫu chưa nhận diện được ảnh – bạn nhập tên sản phẩm giúp mình nhé')
       setRefName(''); return
     }
-    // Câu đã trả lời sẵn (từ câu gõ tự do) thì bỏ qua
+    // Bỏ qua câu đã trả lời hoặc đã chọn sẵn từ trang danh mục.
     let i = step + 1
     while (i < total && next[list[i].key]) i++
     if (i >= total) finish(next, reference)
@@ -115,11 +136,12 @@ export default function AdvisorChat({ context, category }) {
         method: 'POST',
         body: { message: text, history, productId: (context || result?.items[0]?.product)?.id, storeId },
       })
+      setProviderStatus(reply.providerStatus)
       setHistory([...history, question, { role: 'assistant', content: reply.answer.slice(0, 4000) }].slice(-6))
       say(text, <>
         <p className="ai-answer">{reply.answer}</p>
         {reply.products.map((p) => <Mini key={p.id} p={p} />)}
-        {reply.source === 'catalog' && <small>Trả lời từ danh mục Guardian</small>}
+        <small>{reply.source === 'ai' ? `Phản hồi từ ${provider?.provider || 'AI'}` : 'Trả lời từ danh mục Guardian'}</small>
       </>)
     } catch (error) {
       setFree(text)
@@ -199,6 +221,13 @@ export default function AdvisorChat({ context, category }) {
 
   return (
     <div className="chat">
+      <div className="advisor-progress">
+        <div className="advisor-progress-label">
+          <b aria-live="polite">{done ? (result ? 'Đã hoàn tất ' : '') : 'Câu '}{questionNumber} / {total}</b>
+          {providerText && <small role="status">{providerText}</small>}
+        </div>
+        <progress max={total} value={questionNumber} aria-label={`Tiến độ tư vấn: câu ${questionNumber} trên ${total}`} />
+      </div>
       <div className="chat-body" ref={body} aria-live="polite">
         <Bot>Hỏi mình về sản phẩm hoặc cách mua hàng. Bạn cũng có thể trả lời các câu hỏi gợi ý để tìm sản phẩm theo nhu cầu.</Bot>
         {context && (
@@ -210,21 +239,21 @@ export default function AdvisorChat({ context, category }) {
             <Bot>{q.title}</Bot>
             <div className="me">
               <span>{answers[q.key].map((x) => x.label).join(', ')}</span>
-              <button onClick={() => { setStep(i); setDraft(answers[q.key]); setResult(null); setThread([]); setHistory([]); setFree(''); setRefName(null); if (q.key === 'reference') setReference(null) }}>Sửa</button>
+              <button disabled={busy} onClick={() => { setStep(i); setDraft(answers[q.key]); setResult(null); setThread([]); setHistory([]); setFree(''); setRefName(null); if (q.key === 'reference') setReference(null) }}>Sửa</button>
             </div>
           </div>
         ))}
 
         {current && (
           <>
-            <Bot><small>Câu {step + 1}/{total}{current.multi ? ' · có thể chọn nhiều' : ''}</small><br />{current.title}</Bot>
+            <Bot>{current.title}{current.multi && <><br /><small>Có thể chọn nhiều</small></>}</Bot>
             {refName === null && (
               <div className="opts">
                 {current.options.map((x) => {
                   const on = draft.some((d) => d.id === x.id)
-                  return <button key={x.id} className={'opt' + (on ? ' on' : '')} aria-pressed={on} onClick={() => toggle(current, x)}>{x.label}</button>
+                  return <button key={x.id} className={'opt' + (on ? ' on' : '')} aria-pressed={on} disabled={busy} onClick={() => toggle(current, x)}>{x.label}</button>
                 })}
-                {current.multi && <button className="btn orange small" disabled={!draft.length} onClick={() => commit(current, draft)}>Tiếp tục</button>}
+                {current.multi && <button className="btn orange small" disabled={busy || !draft.length} onClick={() => commit(current, draft)}>Tiếp tục</button>}
               </div>
             )}
             {refName !== null && (
@@ -254,6 +283,11 @@ export default function AdvisorChat({ context, category }) {
               )}
               {!store && <><br /><button className="textbtn" onClick={() => setStorePicker({})}>Chọn cửa hàng để xem tình trạng hàng</button></>}
             </Bot>
+            {result.aiExplanation?.text && (
+              <Bot><p className="ai-answer">{result.aiExplanation.text}</p>
+                <small>Giải thích từ {provider?.provider || 'AI'}</small>
+              </Bot>
+            )}
             {items.map((r) => (
               <article className="reco" key={r.product.id}>
                 <Link to={'/products/' + r.product.id} className="thumb lg"><ProductArt p={r.product} /></Link>

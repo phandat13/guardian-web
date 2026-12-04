@@ -25,7 +25,13 @@ public final class AdvisorDtos {
     public record Recommendation(ProductCard product, int score, String keyIngredients,
                                  List<String> reasons, List<String> cautions) {}
 
-    public record RecommendResponse(String summary, List<Recommendation> items, List<String> notes) {}
+    public record AiExplanation(String text, String providerStatus) {}
+
+    public record RecommendResponse(String summary, List<Recommendation> items, List<String> notes, AiExplanation aiExplanation) {
+        public RecommendResponse(String summary, List<Recommendation> items, List<String> notes) {
+            this(summary, items, notes, null);
+        }
+    }
 
     public record CompareRequest(@NotNull Long productA, @NotNull Long productB, String skinType, String concern) {}
 
