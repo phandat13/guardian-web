@@ -13,6 +13,7 @@ const PROVIDER_STATUS_TEXT = {
   rate_limited: 'API AI đang bị giới hạn lượt gọi',
   unavailable: 'API AI tạm thời không phản hồi',
   busy: 'Trợ lý đang bận',
+  tool_limit: 'Đã đạt giới hạn truy vấn AI; đang hiển thị dữ liệu tra được',
 }
 
 export default function AdvisorChat({ context, category }) {
@@ -119,10 +120,15 @@ export default function AdvisorChat({ context, category }) {
         method: 'POST',
         body: { message: text, history, productId: (context || result?.items[0]?.product)?.id, storeId },
       })
-      setHistory([...history, question, { role: 'assistant', content: reply.answer.slice(0, 4000) }].slice(-6))
+      const catalogContext = (reply.products || []).map((p) => `[catalog-id:${p.id}] ${p.brand} ${p.name} ${p.volumeLabel} [catalog-price:${p.price}]`).join('\n')
+      setHistory([...history, question, { role: 'assistant', content: (reply.answer + '\n' + catalogContext).slice(0, 4000) }].slice(-6))
       say(text, <>
         <p className="ai-answer">{reply.answer}</p>
-        {reply.products.slice(0, 3).map((p) => <Mini key={p.id} p={p} />)}
+        {(reply.products || []).slice(0, 6).map((p) => <div key={p.id}>
+          <Mini p={p} />
+          <button type="button" className="btn orange small" disabled={p.stock?.available === false || (p.stock && p.stock.storeId !== storeId)} onClick={() => quickAdd(p)}>Thêm vào giỏ</button>
+        </div>)}
+        {/chọn cửa hàng|tồn kho|còn hàng/i.test(reply.answer) && <button type="button" className="textbtn" onClick={() => setStorePicker({})}>Chọn cửa hàng để kiểm tra tồn kho</button>}
         {PROVIDER_STATUS_TEXT[reply.providerStatus] && <small>{PROVIDER_STATUS_TEXT[reply.providerStatus]}</small>}
       </>)
     } catch (error) {
@@ -325,7 +331,9 @@ function Mini({ p }) {
   return (
     <Link to={'/products/' + p.id} className="mini">
       <span className="thumb"><ProductArt p={p} /></span>
-      <span>{p.brand} {p.name} {p.volumeLabel}<br /><b className="price">{money(p.price)}</b></span>
+      <span>{p.brand} {p.name} {p.volumeLabel}<br /><b className="price">{money(p.price)}</b>
+        {p.stock && <><br /><StockBadge stock={p.stock} /> <small>{p.stock.storeName} · {p.stock.quantity} còn trong dữ liệu mẫu</small></>}
+      </span>
     </Link>
   )
 }

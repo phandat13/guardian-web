@@ -43,10 +43,23 @@ public class AdvisorCatalogSearch {
     public record Matches(boolean explicitCriteria, List<ProductCard> items) {}
 
     public Matches find(String question, Long storeId) {
+        return find(question, storeId, false);
+    }
+
+    public Matches findInStock(String question, Long storeId) {
+        if (storeId == null) return new Matches(false, List.of());
+        return find(question, storeId, true);
+    }
+
+    private Matches find(String question, Long storeId, boolean inStockOnly) {
         String text = TextUtils.fold(question);
         if (!text.chars().anyMatch(Character::isLetterOrDigit)) return new Matches(false, List.of());
         // Keep the original terms for modifiers such as a requested sale or a specific hair-care format.
-        String cleaned = CONVERSATION.matcher(text).replaceAll(" ");
+        String initialCleaned = CONVERSATION.matcher(text).replaceAll(" ");
+
+        final String cleaned = inStockOnly
+                ? initialCleaned.replaceAll("\\b(san pham|hien co|dang co|co san|con san|tai|cua hang|da chon|dang chon|ay|do|o)\\b", " ")
+                : initialCleaned;
         var catalog = productRepo.findByActiveTrue();
         var brands = catalog.stream().map(Product::getBrand).map(AdvisorCatalogSearch::words).distinct()
                 .filter(brand -> !brand.isBlank() && contains(cleaned, brand)).collect(Collectors.toSet());
@@ -86,8 +99,11 @@ public class AdvisorCatalogSearch {
                 .filter(p -> parsed.minPrice() == null || p.getPrice() >= parsed.minPrice())
                 .filter(p -> parsed.maxPrice() == null || p.getPrice() <= parsed.maxPrice())
                 .filter(p -> !sale || p.discountPercent() > 0)
-                .sorted(order.thenComparing(Product::getId)).limit(LIMIT).toList();
-        return new Matches(!categories.isEmpty() || !brands.isEmpty() || skincare, products.toCards(selected, storeId));
+                .sorted(order.thenComparing(Product::getId)).toList();
+        var cards = inStockOnly
+                ? products.toCards(selected, storeId).stream().filter(c -> c.stock() != null && c.stock().available()).limit(LIMIT).toList()
+                : products.toCards(selected.stream().limit(LIMIT).toList(), storeId);
+        return new Matches(!categories.isEmpty() || !brands.isEmpty() || skincare || parsed.minPrice() != null || parsed.maxPrice() != null, cards);
     }
 
     static boolean isFollowUp(String text) {

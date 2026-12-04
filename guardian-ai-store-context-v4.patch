@@ -1,0 +1,333 @@
+diff --git a/backend/src/main/java/com/guardian/web/advisor/AdvisorChatService.java b/backend/src/main/java/com/guardian/web/advisor/AdvisorChatService.java
+index 54203c7..0d12fbc 100644
+--- a/backend/src/main/java/com/guardian/web/advisor/AdvisorChatService.java
++++ b/backend/src/main/java/com/guardian/web/advisor/AdvisorChatService.java
+@@ -125,6 +125,8 @@ public class AdvisorChatService {
+ 
+         // Recognized shopping requests are grounded BEFORE any provider can speculate.
+         if (toolChat != null) {
++            var storeReply = toolChat.storeLookup(question);
++            if (storeReply != null) return storeReply;
+             var grounded = toolChat.contextualFallback(question, null);
+             if (grounded != null) return grounded;
+         }
+diff --git a/backend/src/main/java/com/guardian/web/advisor/AdvisorConversationContext.java b/backend/src/main/java/com/guardian/web/advisor/AdvisorConversationContext.java
+index 42cbfa8..bda0165 100644
+--- a/backend/src/main/java/com/guardian/web/advisor/AdvisorConversationContext.java
++++ b/backend/src/main/java/com/guardian/web/advisor/AdvisorConversationContext.java
+@@ -11,14 +11,14 @@ public final class AdvisorConversationContext {
+     private AdvisorConversationContext() {}
+     private static final Pattern SHOP = Pattern.compile("\\b(goi y|tu van|de xuat|tim|mua|chon|nen dung|can|muon|loai nao|co loai|co san pham)\\b");
+     private static final Pattern INFO = Pattern.compile("\\b(thanh phan|cach dung|huong dan|so sanh|gia bao nhieu|dung tich|cong dung|co tot|co hop|co dung chung|cua hang nao)\\b");
+-    private static final Pattern FOLLOW = Pattern.compile("\\b(loai khac|mon khac|san pham khac|tuong tu|re hon|gia thap hon|re nhat|dat hon|con hang|ton kho|hien co|dang co|co san|cua hang ay|cua hang do|cua hang dang chon|them|duoi|toi da|khong qua|tu|khoang|tam|thom|mui|cho nu|cho nam|ngan sach|giam gia|khuyen mai|sale|khong gioi han gia|bo gioi han gia|khong can cua hang|khong can kiem tra)\\b");
+-    private static final Pattern STOCK = Pattern.compile("\\b(con hang|ton kho|hien co|dang co|co san|con san|cua hang ay|cua hang do|cua hang dang chon)\\b");
++    private static final Pattern FOLLOW = Pattern.compile("\\b(loai khac|mon khac|san pham khac|tuong tu|re hon|gia thap hon|re nhat|dat hon|con hang|ton kho|hien co|dang co|co san|cua hang ay|cua hang do|cua hang dang chon|cua hang toi chon|cua hang hien tai|kiem tra cua hang|them|duoi|toi da|khong qua|tu|khoang|tam|thom|mui|cho nu|cho nam|ngan sach|giam gia|khuyen mai|sale|khong gioi han gia|bo gioi han gia|khong can cua hang|khong can kiem tra)\\b");
++    private static final Pattern STOCK = Pattern.compile("\\b(con hang|ton kho|hien co|dang co|co san|con san|cua hang ay|cua hang do|cua hang dang chon|cua hang toi chon|cua hang hien tai|kiem tra cua hang)\\b");
+     private static final Pattern SCENT = Pattern.compile("\\b(thom lau|luu huong|mui thom|huong thom|thom|mui nuoc hoa|huong nuoc hoa|mui hoa|huong hoa|mui nhe|mui diu|huong diu|mui trai cay|huong trai cay)\\b");
+     private static final Pattern UNSCENTED = Pattern.compile("\\b(khong mui huong|khong mui|khong huong lieu|khong thom|khong chua huong lieu|fragrance free|unscented)\\b");
+     private static final Pattern AUDIENCE = Pattern.compile("\\b(cho nu|danh cho nu|phai nu|phu nu|cho nam|danh cho nam|phai nam|nam gioi)\\b");
+     private static final Pattern FILLER = Pattern.compile("\\b(tu van|goi y|de xuat|can tim|muon tim|nen mua|nen dung|danh cho|co gia|san pham|con loai|loai khac|mon khac|san pham khac|tuong tu|re hon|gia thap hon|re nhat|dat hon|cua hang ay|cua hang do|cua hang dang chon|con hang|ton kho|hien co|dang co|co san|con san|ngan sach|thuong hieu|giu nguyen|khong gioi han gia|bo gioi han gia|ngan sach linh hoat)\\b");
+     private static final Pattern CARD_PRICE = Pattern.compile("\\[catalog-price:(\\d{1,9})\\]");
+-    private static final Set<String> STOP = Set.of("tu", "den", "toi", "dong", "d", "k", "nghin", "ngan", "trieu", "hang", "giup", "cac", "mot", "vai", "them", "ay", "do", "nay", "tai", "cua", "chon", "dang", "nu", "nam", "di", "hon", "nhu", "vay", "co", "gia", "muc", "gia ca", "moi", "nua", "nhe", "thoi", "uu", "tien", "khoang", "tam", "coi");
++    private static final Set<String> STOP = Set.of("tu", "den", "toi", "dong", "d", "k", "nghin", "ngan", "trieu", "hang", "giup", "cac", "mot", "vai", "them", "ay", "do", "nay", "tai", "cua", "chon", "dang", "nu", "nam", "di", "hon", "nhu", "vay", "co", "gia", "muc", "gia ca", "moi", "nua", "nhe", "thoi", "uu", "tien", "khoang", "tam", "coi", "no", "lung", "check", "xem", "kiem", "tra", "thi", "tri", "giam", "ngua", "con");
+ 
+     public record Context(Map<String, Object> filters, boolean stockOnly, boolean recommendation) {
+         public Context { filters = Collections.unmodifiableMap(new LinkedHashMap<>(filters)); }
+@@ -58,13 +58,16 @@ public final class AdvisorConversationContext {
+     }
+ 
+     private static String resolveConfirmation(String text, String latestAssistant) {
+-        if (text.matches("(?:co|duoc|ok|dong y|vang|uh|u|co nhe|duoc nhe)[.!?]*")
+-                && TextUtils.fold(latestAssistant).contains("lua chon co gia thap hon")) return "re hon";
++        if (text.matches("(?:co|duoc|ok|dong y|vang|uh|u|co nhe|duoc nhe)[.!?]*")) {
++            String previous = TextUtils.fold(latestAssistant);
++            if (previous.contains("lua chon co gia thap hon")) return "re hon";
++            if (previous.contains("co san pham cung loai, nhung chua xac minh")) return "bo tieu chi van de da";
++        }
+         return text;
+     }
+ 
+     private static boolean isFollow(String text, QueryInterpreter.Interpretation parsed) {
+-        return FOLLOW.matcher(text).find() || parsed.minPrice() != null || parsed.maxPrice() != null
++        return text.equals("bo tieu chi van de da") || FOLLOW.matcher(text).find() || parsed.minPrice() != null || parsed.maxPrice() != null
+                 || !parsed.skins().isEmpty() || !parsed.concerns().isEmpty()
+                 || text.matches("^(?:cua|hang|thuong hieu)\\s+.+") || text.matches(".*\\b(khong huong lieu|khong mui|fragrance free)\\b.*");
+     }
+@@ -120,9 +123,10 @@ public final class AdvisorConversationContext {
+         boolean explicit = !p.categories().isEmpty();
+         boolean follow = state.containsKey("category") && isFollow(text, p);
+         if (!explicit && !follow) return false;
++        if (text.equals("bo tieu chi van de da")) { state.remove("concerns"); return true; }
+         if (explicit) {
+             String category = p.categories().iterator().next();
+-            if (!category.equals(state.get("category"))) state.clear();
++            if (!category.equals(state.get("category")) || !text.matches(".*\\b(vay|con loai|loai khac|tuong tu|re hon|dat hon|cua hang|ton kho|con hang|hien co|dang co|co san)\\b.*")) state.clear();
+             else if (List.of("sua tam", "duong the", "dau xa", "kem u toc", "dau goi kho").stream().anyMatch(type -> phrase(text, type))) state.remove("productType");
+             state.put("category", category);
+             for (String type : List.of("sua tam", "duong the", "dau xa", "kem u toc", "dau goi kho")) {
+@@ -149,6 +153,7 @@ public final class AdvisorConversationContext {
+         // Separate conversational words from actual product/brand keywords. Unrecognized substantive words remain hard filters.
+         String cleaned = FILLER.matcher(SCENT.matcher(UNSCENTED.matcher(AUDIENCE.matcher(text).replaceAll(" ")).replaceAll(" ")).replaceAll(" ")).replaceAll(" ");
+         cleaned = cleaned.replaceAll("\\b(dau goi kho|sua tam|duong the|dau xa|kem u toc|khuyen mai|giam gia|sale|gia thap nhat|khong can kiem tra|khong can|kiem tra)\\b", " ");
++        cleaned = cleaned.replaceAll("\\b(cua hang toi chon|cua hang hien tai|cua hang|chi nhanh|toi bi|(?:tri |giam |ngua )?mun lung|phu hop|cho minh|cho toi)\\b", " ");
+         cleaned = cleaned.replaceAll("\\bkhong[?!.]*$", " ");
+         var terms = parse(cleaned).terms().stream().map(t -> t.replaceAll("[^a-z0-9]", "")).filter(t -> !t.isBlank() && !STOP.contains(t)).toList();
+         // Bare amounts are already handled by the price parser; retain product sizes such as 500ml.
+diff --git a/backend/src/main/java/com/guardian/web/advisor/AdvisorToolChat.java b/backend/src/main/java/com/guardian/web/advisor/AdvisorToolChat.java
+index 835fa0b..002f932 100644
+--- a/backend/src/main/java/com/guardian/web/advisor/AdvisorToolChat.java
++++ b/backend/src/main/java/com/guardian/web/advisor/AdvisorToolChat.java
+@@ -163,6 +163,104 @@ public class AdvisorToolChat {
+         return fallback(cards, "tool_limit");
+     }
+ 
++    /** Store discovery and stock requests must run before product recommendation heuristics. */
++    Reply storeLookup(Question question) {
++        String text = com.guardian.web.common.TextUtils.fold(question.message()).replaceAll("[?!.,]+$", "");
++        boolean stock = text.matches(".*\\b(con hang|ton kho|hien co|dang co|co san|con san|co ban|co san pham|co khong)\\b.*");
++        stock = stock || text.matches(".*\\b(cua hang|chi nhanh|guardian)\\b.*\\b(co|con)\\b.+\\bkhong\\b.*")
++                || text.matches(".*\\b(cua hang nao|chi nhanh nao)\\s+con\\b.*");
++        boolean storeWord = text.matches(".*\\b(cua hang|chi nhanh|guardian)\\b.*");
++        boolean discovery = storeWord && text.matches(".*\\b(cua hang nao|chi nhanh nao|cua hang o dau|dia chi|danh sach|tim cua hang|tim chi nhanh|co cua hang|co chi nhanh|kiem tra cua hang|check cua hang|kiem tra chi nhanh|gio mo cua|gan day|gan toi)\\b.*");
++        boolean branchCatalog = text.matches(".*\\b(cua hang|chi nhanh)\\b.*\\b(co gi|con gi|co nhung san pham|dang ban gi)\\b.*")
++                || text.matches(".*\\b(san pham hien co|san pham dang co)\\b.*") && storeWord;
++        boolean selectedReference = text.matches(".*\\b(cua hang (ay|do|nay|dang chon|toi chon|hien tai)|chi nhanh (ay|do|nay|dang chon|hien tai))\\b.*");
++        if (!storeWord) return null;
++        if (!stock && !discovery && !branchCatalog && !selectedReference) return null;
++        // Match actual branch name, district or city, never fabricate a store ID.
++        var data = mapper.valueToTree(tools.allStores());
++        var matches = new ArrayList<JsonNode>();
++        if (data.isArray()) for (var store : data) {
++            String name = com.guardian.web.common.TextUtils.fold(store.path("name").asText());
++            String district = com.guardian.web.common.TextUtils.fold(store.path("district").asText());
++            String city = com.guardian.web.common.TextUtils.fold(store.path("city").asText());
++            if (containsPhrase(text, name) || containsPhrase(text, district) || containsPhrase(text, city)) matches.add(store);
++        }
++        // A named branch takes precedence over district/city matches.
++        var names = matches.stream().filter(st -> containsPhrase(text, com.guardian.web.common.TextUtils.fold(st.path("name").asText()))).toList();
++        if (!names.isEmpty()) { matches.clear(); matches.addAll(names); }
++        String productText = text.replaceAll("\\b(cua hang nao|chi nhanh nao|guardian|cua hang|chi nhanh|kiem tra|check|tai|o|co ban|co khong)\\b", " ");
++        for (var st : matches) for (String field : List.of("name", "district", "city")) {
++            String value = com.guardian.web.common.TextUtils.fold(st.path(field).asText());
++            if (!value.isBlank()) productText = productText.replace(value, " ");
++        }
++        var context = AdvisorConversationContext.resolve(new Question(productText + (stock ? " còn hàng" : ""), question.productId(), question.storeId(), question.history()));
++        boolean productRequest = context.usable() || question.productId() != null;
++        boolean namedRequest = !matches.isEmpty();
++        if (stock && matches.isEmpty() && !selectedReference && text.matches(".*\\b(tai|o) (cua hang|chi nhanh|guardian) .+"))
++            return new Reply("Mình chưa xác định được chi nhánh bạn nêu. Bạn chọn cửa hàng để kiểm tra tồn kho nhé.", "catalog", List.of(), null);
++        if (namedRequest && matches.size() == 1 && (stock || branchCatalog)) {
++            var store = matches.get(0);
++            Long id = store.path("id").asLong();
++            // Remove branch name and location from the search text; retain product criteria.
++            String query = text;
++            for (String field : List.of("name", "district", "city")) {
++                String value = com.guardian.web.common.TextUtils.fold(store.path(field).asText());
++                if (!value.isBlank()) query = query.replace(value, " ");
++            }
++            query = query.replaceAll("\\b(cua hang|chi nhanh|guardian|kiem tra|check|tai|o|co ban|co khong)\\b", " ").trim();
++            var scoped = new Question(query + " còn hàng", question.productId(), id, question.history());
++            var reply = contextualFallback(scoped, null);
++            if (reply != null) return new Reply("Guardian " + store.path("name").asText() + ": " + reply.answer(), reply.source(), reply.products(), reply.providerStatus());
++            if (question.productId() != null) {
++                var result = tools.execute("checkStock", mapper.createObjectNode().put("productId", question.productId()), id, Set.of(question.productId()));
++                return new Reply("Tình trạng hàng tại Guardian " + store.path("name").asText() + " (dữ liệu mẫu):", "catalog", result.cards(), null);
++            }
++            if (!branchCatalog) return new Reply("Bạn muốn kiểm tra sản phẩm nào tại Guardian " + store.path("name").asText() + "?", "catalog", List.of(), null);
++            return new Reply("Một số sản phẩm còn hàng tại Guardian " + store.path("name").asText() + " (dữ liệu mẫu):", "catalog", listStoreProducts(id), null);
++        }
++        if (stock && (discovery || matches.size() > 1) && productRequest && !selectedReference) {
++            var found = new ArrayList<String>();
++            var candidates = matches.isEmpty() ? new ArrayList<JsonNode>() : matches;
++            if (candidates.isEmpty() && data.isArray()) data.forEach(candidates::add);
++            // Use the product filters for each candidate, not an unfiltered branch catalog.
++            for (var store : candidates) {
++                Long id = store.path("id").asLong();
++                if (context.usable()) {
++                    var filters = new LinkedHashMap<>(context.filters());
++                    filters.put("inStockOnly", true);
++                    if (!tools.execute("searchProducts", mapper.valueToTree(filters), id, Set.of()).cards().isEmpty()) found.add(store.path("name").asText());
++                } else if (question.productId() != null) {
++                    var cards = tools.execute("checkStock", mapper.createObjectNode().put("productId", question.productId()), id, Set.of(question.productId())).cards();
++                    if (cards.stream().anyMatch(c -> c.stock() != null && c.stock().available())) found.add(store.path("name").asText());
++                }
++                if (found.size() >= 5) break;
++            }
++            return new Reply(found.isEmpty() ? "Chưa tìm thấy cửa hàng còn hàng theo tiêu chí đã kiểm tra trong dữ liệu mẫu."
++                    : "Một số cửa hàng còn hàng theo tiêu chí đã kiểm tra: " + String.join(", ", found) + ". Bạn có thể chọn cửa hàng để xem sản phẩm.", "catalog", List.of(), null);
++        }
++        if ((discovery || namedRequest) && !selectedReference && !stock && !branchCatalog) {
++            if (text.matches(".*\\b(gan day|gan toi)\\b.*") && matches.isEmpty())
++                return new Reply("Bạn chọn cửa hàng và dùng vị trí của tôi để tìm chi nhánh gần nhất nhé.", "catalog", List.of(), null);
++            boolean locationSpecified = text.matches(".*\\b(quan|huyen|phuong|thanh pho|tp|tai|o)\\b.*") && !text.contains("o dau");
++            if (matches.isEmpty() && locationSpecified)
++                return new Reply("Mình chưa tìm thấy chi nhánh theo địa điểm này trong dữ liệu mẫu. Bạn có thể chọn cửa hàng để xem danh sách.", "catalog", List.of(), null);
++            if (matches.isEmpty() && data.isArray()) data.forEach(matches::add);
++            String list = matches.stream().limit(5).map(st -> st.path("name").asText() + " – " + st.path("address").asText()
++                    + (text.contains("gio mo cua") ? " (" + st.path("openHours").asText() + ")" : "")).collect(java.util.stream.Collectors.joining("\n"));
++            return new Reply(list.isBlank() ? "Chưa tìm thấy chi nhánh trong dữ liệu mẫu." : "Một số chi nhánh Guardian trong dữ liệu mẫu:\n" + list + "\nBạn có thể chọn cửa hàng để kiểm tra tồn kho.", "catalog", List.of(), null);
++        }
++        if ((branchCatalog || selectedReference || stock) && !productRequest) {
++            if (question.storeId() == null) return new Reply("Bạn chọn cửa hàng để mình kiểm tra sản phẩm còn hàng nhé.", "catalog", List.of(), null);
++            var cards = listStoreProducts(question.storeId());
++            return new Reply(cards.isEmpty() ? "Chưa tìm thấy sản phẩm còn hàng tại cửa hàng đã chọn." : "Một số sản phẩm còn hàng tại cửa hàng đã chọn (dữ liệu mẫu):", "catalog", cards, null);
++        }
++        return null;
++    }
++
++    private static boolean containsPhrase(String text, String value) {
++        return !value.isBlank() && (" " + text + " ").contains(" " + value + " ");
++    }
++
+     Reply contextualFallback(Question question, String status) {
+         var context = AdvisorConversationContext.resolve(question);
+         if (!context.usable()) return null;
+@@ -179,7 +277,8 @@ public class AdvisorToolChat {
+         } catch (IllegalArgumentException | ApiException e) {
+             return new Reply("Mình đã nhận được nhu cầu của bạn nhưng chưa thể áp dụng một số tiêu chí. Bạn có muốn kiểm tra lại khoảng giá hoặc cửa hàng không?", "catalog", List.of(), status);
+         }
+-        String category = com.guardian.web.catalog.ProductCategory.valueOf((String) filters.get("category")).getLabel().toLowerCase(Locale.ROOT);
++        String category = filters.get("productType") instanceof String type && type.equals("sua tam") ? "sữa tắm"
++                : com.guardian.web.catalog.ProductCategory.valueOf((String) filters.get("category")).getLabel().toLowerCase(Locale.ROOT);
+         String range = "";
+         if (filters.get("minPrice") instanceof Integer min && filters.get("maxPrice") instanceof Integer max)
+             range = " trong khoảng " + com.guardian.web.common.TextUtils.money(min) + "–" + com.guardian.web.common.TextUtils.money(max);
+@@ -202,11 +301,21 @@ public class AdvisorToolChat {
+                     next = "Có lựa chọn có giá thấp hơn (" + prices + "). Bạn muốn xem không?";
+                 }
+             }
++            if (filters.containsKey("concerns") && !filters.get("concerns").equals(List.of()) && next.equals("Bạn muốn điều chỉnh tiêu chí nào không?")) {
++                var alternatives = new LinkedHashMap<>(filters);
++                alternatives.remove("concerns");
++                if (!tools.execute("searchProducts", mapper.valueToTree(alternatives), question.storeId(), Set.of()).cards().isEmpty())
++                    next = "Có sản phẩm cùng loại, nhưng chưa xác minh phù hợp với vấn đề da bạn nêu. Bạn muốn xem không?";
++            }
+             return new Reply(scope + " chưa có " + category + range + " phù hợp. " + next,
+                     "catalog", List.of(), status);
+         }
+         String answer = "Mình tìm được một số sản phẩm " + category + range + (stockOnly ? " đang còn hàng tại cửa hàng đã chọn" : "") + " trong danh mục.";
+-        if (filters.containsKey("scentPreference") || filters.containsKey("audiencePreference")) {
++        boolean acceptedGeneral = question.history() != null && !question.history().isEmpty()
++                && com.guardian.web.common.TextUtils.fold(question.message()).matches("(?:co|duoc|ok|dong y|vang|uh|u|co nhe|duoc nhe)[.!?]*")
++                && com.guardian.web.common.TextUtils.fold(question.history().get(question.history().size() - 1).content()).contains("co san pham cung loai, nhung chua xac minh");
++        if (acceptedGeneral) answer += " Chưa có dữ liệu xác nhận các sản phẩm này phù hợp với vấn đề da đã nêu.";
++        else if (filters.containsKey("scentPreference") || filters.containsKey("audiencePreference")) {
+             answer += " Mùi hương và đối tượng sử dụng chưa xác minh cần kiểm tra trên nhãn.";
+         }
+         return new Reply(answer, "catalog", result.cards(), status);
+diff --git a/backend/src/main/java/com/guardian/web/advisor/AdvisorTools.java b/backend/src/main/java/com/guardian/web/advisor/AdvisorTools.java
+index 47af209..9d9fefb 100644
+--- a/backend/src/main/java/com/guardian/web/advisor/AdvisorTools.java
++++ b/backend/src/main/java/com/guardian/web/advisor/AdvisorTools.java
+@@ -89,6 +89,10 @@ public class AdvisorTools {
+         };
+     }
+ 
++    public List<CatalogDtos.StoreDto> allStores() {
++        return storeRepo.findAll().stream().sorted(Comparator.comparing(Store::getId)).map(CatalogMapper::toStore).toList();
++    }
++
+     private Result search(JsonNode args, Long selectedStore, boolean forceStock) {
+         Long store = store(args, selectedStore);
+         boolean stockOnly = forceStock || flag(args, "inStockOnly");
+diff --git a/backend/src/test/java/com/guardian/web/AdvisorConversationContextTest.java b/backend/src/test/java/com/guardian/web/AdvisorConversationContextTest.java
+index 7ec8046..04e9d5d 100644
+--- a/backend/src/test/java/com/guardian/web/AdvisorConversationContextTest.java
++++ b/backend/src/test/java/com/guardian/web/AdvisorConversationContextTest.java
+@@ -78,4 +78,28 @@ class AdvisorConversationContextTest {
+         assertFalse(result.filters().containsKey("maxPrice"));
+         assertFalse(AdvisorConversationContext.resolve(new Question("sản phẩm đầu tiên có thành phần gì", null, null, history)).usable());
+     }
++    @Test
++    void freshBodyWashRequestDoesNotKeepOldAcneConstraint() {
++        var history = List.of(new Turn("user", "tôi bị mụn lưng thì sữa tắm nào phù hợp. tôi cần nó thơm và phù hợp cho nữ"));
++        var first = AdvisorConversationContext.resolve(new Question(history.get(0).content(), null, null, List.of()));
++        assertEquals(List.of("ACNE_PRONE"), first.filters().get("concerns"));
++        assertFalse(first.filters().containsKey("keywords"));
++        var next = AdvisorConversationContext.resolve(new Question("sữa tắm phù hợp cho nữ", null, null, history));
++        assertFalse(next.filters().containsKey("concerns"));
++        var bare = AdvisorConversationContext.resolve(new Question("sữa tắm", null, null, history));
++        assertEquals("sua tam", bare.filters().get("productType"));
++        assertFalse(bare.filters().containsKey("keywords"));
++        assertFalse(bare.filters().containsKey("concerns"));
++        var stock = AdvisorConversationContext.resolve(new Question("sữa tắm ở cửa hàng tôi chọn", null, 2L, history));
++        assertTrue(stock.stockOnly());
++    }
++
++    @Test
++    void acceptedAlternativesDoNotClaimAcneSuitability() {
++        var history = List.of(new Turn("user", "sữa tắm trị mụn lưng"),
++                new Turn("assistant", "Có sản phẩm cùng loại, nhưng chưa xác minh phù hợp với vấn đề da bạn nêu. Bạn muốn xem không?"));
++        var result = AdvisorConversationContext.resolve(new Question("Có", null, null, history));
++        assertTrue(result.usable());
++        assertFalse(result.filters().containsKey("concerns"));
++    }
+ }
+diff --git a/backend/src/test/java/com/guardian/web/advisor/AdvisorStoreLookupTest.java b/backend/src/test/java/com/guardian/web/advisor/AdvisorStoreLookupTest.java
+new file mode 100644
+index 0000000..af65bfc
+--- /dev/null
++++ b/backend/src/test/java/com/guardian/web/advisor/AdvisorStoreLookupTest.java
+@@ -0,0 +1,46 @@
++package com.guardian.web.advisor;
++
++import com.fasterxml.jackson.databind.ObjectMapper;
++import com.guardian.web.advisor.AdvisorChatService.Question;
++import com.guardian.web.catalog.CatalogDtos.StoreDto;
++import com.guardian.web.catalog.CatalogDtos.ProductCard;
++import org.junit.jupiter.api.Test;
++import java.util.*;
++import static org.junit.jupiter.api.Assertions.*;
++import static org.mockito.Mockito.*;
++
++class AdvisorStoreLookupTest {
++    private final AdvisorTools tools = mock(AdvisorTools.class);
++    private final AdvisorToolChat chat = new AdvisorToolChat(tools, new ObjectMapper());
++    private final StoreDto branch = new StoreDto(1L, "BT", "Bến Thành", "Trung tâm", "Quận 1", "09:00–22:00", "TP. Hồ Chí Minh", "Quận 1", null, null, null);
++
++    @Test void listsNamedBranchesWithoutModel() {
++        when(tools.allStores()).thenReturn(List.of(branch));
++        var reply = chat.storeLookup(new Question("Guardian có cửa hàng nào ở quận 1?", null, null, List.of()));
++        assertNotNull(reply);
++        assertTrue(reply.answer().contains("Bến Thành"));
++    }
++
++    @Test void namedBranchSearchUsesActualIdAndInStockFilter() {
++        when(tools.allStores()).thenReturn(List.of(branch));
++        var card = mock(ProductCard.class);
++        when(tools.execute(eq("searchProducts"), any(), eq(1L), anySet())).thenAnswer(invocation -> {
++            com.fasterxml.jackson.databind.JsonNode args = invocation.getArgument(1);
++            assertEquals("BODY", args.path("category").asText());
++            assertEquals("sua tam", args.path("productType").asText());
++            assertTrue(args.path("inStockOnly").asBoolean());
++            return new AdvisorTools.Result(Map.of(), List.of(card));
++        });
++        var reply = chat.storeLookup(new Question("Sữa tắm còn hàng tại cửa hàng Bến Thành không?", null, null, List.of()));
++        assertNotNull(reply);
++        assertEquals(List.of(card), reply.products());
++        assertTrue(reply.answer().contains("Bến Thành"));
++    }
++
++    @Test void requestsStoreWhenNotSelected() {
++        when(tools.allStores()).thenReturn(List.of(branch));
++        var reply = chat.storeLookup(new Question("Cửa hàng hiện tại có gì?", null, null, List.of()));
++        assertNotNull(reply);
++        assertTrue(reply.answer().contains("chọn cửa hàng"));
++    }
++}
+diff --git a/frontend/src/components/AdvisorChat.jsx b/frontend/src/components/AdvisorChat.jsx
+index fd8dee7..36e3d6c 100644
+--- a/frontend/src/components/AdvisorChat.jsx
++++ b/frontend/src/components/AdvisorChat.jsx
+@@ -126,9 +126,9 @@ export default function AdvisorChat({ context, category }) {
+         <p className="ai-answer">{reply.answer}</p>
+         {(reply.products || []).slice(0, 6).map((p) => <div key={p.id}>
+           <Mini p={p} />
+-          <button type="button" className="btn orange small" disabled={p.stock?.available === false} onClick={() => quickAdd(p)}>Thêm vào giỏ</button>
++          <button type="button" className="btn orange small" disabled={p.stock?.available === false || (p.stock && p.stock.storeId !== storeId)} onClick={() => quickAdd(p)}>Thêm vào giỏ</button>
+         </div>)}
+-        {!storeId && /chọn cửa hàng|tồn kho|còn hàng/i.test(reply.answer) && <button type="button" className="textbtn" onClick={() => setStorePicker({})}>Chọn cửa hàng để kiểm tra tồn kho</button>}
++        {/chọn cửa hàng|tồn kho|còn hàng/i.test(reply.answer) && <button type="button" className="textbtn" onClick={() => setStorePicker({})}>Chọn cửa hàng để kiểm tra tồn kho</button>}
+         {PROVIDER_STATUS_TEXT[reply.providerStatus] && <small>{PROVIDER_STATUS_TEXT[reply.providerStatus]}</small>}
+       </>)
+     } catch (error) {

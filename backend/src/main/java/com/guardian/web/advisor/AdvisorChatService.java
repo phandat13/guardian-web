@@ -13,6 +13,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
@@ -70,6 +71,12 @@ public class AdvisorChatService {
     private final boolean gemini;
     private final String providerName;
     private final Semaphore capacity = new Semaphore(4);
+    private AdvisorToolChat toolChat;
+
+    @Autowired
+    void configureToolChat(AdvisorToolChat toolChat) {
+        this.toolChat = toolChat;
+    }
 
     public AdvisorChatService(ProductService products, AdvisorCatalogSearch search, RestClient.Builder builder,
                               @Value("${app.ai.gemini-api-key:}") String geminiKey,
@@ -89,7 +96,7 @@ public class AdvisorChatService {
 
         var factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(5000);
-        factory.setReadTimeout(32000);
+        factory.setReadTimeout(12000);
         String proxy = System.getenv("HTTPS_PROXY");
         if (proxy != null && !proxy.isBlank() && !"localhost".equals(host) && !"127.0.0.1".equals(host)) {
             URI uri = URI.create(proxy);
@@ -116,6 +123,64 @@ public class AdvisorChatService {
             return immediate("Bạn có thể chọn nhận tại cửa hàng khi đặt đơn. Hãy đến nhận sau khi đơn chuyển sang trạng thái Sẵn sàng nhận và có mã nhận hàng.", List.of());
         }
 
+        // Recognized shopping requests are grounded BEFORE any provider can speculate.
+        if (toolChat != null) {
+            var storeReply = toolChat.storeLookup(question);
+            if (storeReply != null) return storeReply;
+            var grounded = toolChat.contextualFallback(question, null);
+            if (grounded != null) return grounded;
+        }
+
+        // The real application uses tool calling; old deterministic paths remain as fallback.
+        String toolStatus = null;
+        if (provider != null && toolChat != null) {
+            if (capacity.tryAcquire()) {
+                try {
+                    var outcome = toolChat.run(provider, model, gemini, question);
+                    if (outcome.reply() != null) return outcome.reply();
+                    toolStatus = outcome.status();
+                } finally {
+                    capacity.release();
+                }
+            } else toolStatus = "busy";
+        }
+
+        // Recover recognized shopping criteria even when the provider returns no tools, times out or is not configured.
+        if (toolChat != null) {
+            var contextual = toolChat.contextualFallback(question, provider == null ? "not_configured" : "no_tool".equals(toolStatus) ? null : toolStatus);
+            if (contextual != null) return contextual;
+        }
+
+        // Store-specific follow-ups must not degrade into a general catalog suggestion.
+        boolean stockRequest = text.matches(".*\\b(ton kho|con hang|hien co|dang co|co san|con san|cua hang ay|cua hang do|cua hang dang chon)\\b.*");
+        if (stockRequest && question.storeId() == null && toolChat != null) {
+            return new Reply("Bạn chọn cửa hàng trước để mình kiểm tra tình trạng hàng trong dữ liệu bản mẫu nhé.", "catalog", List.of(), toolStatus);
+        }
+        if (stockRequest && question.storeId() != null && toolChat != null) {
+            // First try the current criteria; for elliptical follow-ups recover the last substantive user search.
+            var match = search.findInStock(question.message(), question.storeId());
+            if (match.items().isEmpty() && !match.explicitCriteria() && question.history() != null) {
+                for (int i = question.history().size() - 1; i >= 0; i--) {
+                    var turn = question.history().get(i);
+                    if (!turn.role().equals("user")) continue;
+                    var previous = search.findInStock(turn.content(), question.storeId());
+                    if (previous.explicitCriteria() || !previous.items().isEmpty()) { match = previous; break; }
+                }
+            }
+            if (!match.items().isEmpty()) return new Reply("Đây là các sản phẩm khớp tiêu chí và còn hàng tại cửa hàng đã chọn trong dữ liệu bản mẫu.", "catalog", match.items(), toolStatus);
+            if (question.productId() != null && !match.explicitCriteria()) {
+                var card = products.detail(question.productId(), question.storeId()).product();
+                return new Reply("Đây là tình trạng hàng của sản phẩm đang xem tại cửa hàng đã chọn.", "catalog", List.of(card), toolStatus);
+            }
+            // A standalone request for the store's catalog may list actual in-stock items.
+            if (!match.explicitCriteria() && (question.history() == null || question.history().stream().noneMatch(t -> t.role().equals("user")))
+                    && text.matches(".*\\b(san pham hien co|san pham dang co|cua hang co gi|cua hang co nhung san pham)\\b.*")) {
+                var available = toolChat.listStoreProducts(question.storeId());
+                return new Reply(available.isEmpty() ? "Chưa tìm thấy sản phẩm còn hàng tại cửa hàng đã chọn."
+                        : "Đây là một số sản phẩm đang còn hàng tại cửa hàng đã chọn trong dữ liệu bản mẫu.", "catalog", available, toolStatus);
+            }
+            return new Reply("Mình chưa tìm được sản phẩm còn hàng khớp tiêu chí. Bạn cho mình nhóm sản phẩm hoặc tên thương hiệu để kiểm tra nhé.", "catalog", List.of(), toolStatus);
+        }
         var found = search.find(question.message(), question.storeId());
         List<ProductCard> cards = found.items();
         boolean informational = PRODUCT_INFO.matcher(text).find();
@@ -145,6 +210,9 @@ public class AdvisorChatService {
             var current = products.detail(question.productId(), question.storeId());
             evidence.put(current.product().id(), current);
         }
+        // Avoid another remote request after a provider failure; retain the local answer.
+        if (toolStatus != null)
+            return new Reply(localAnswer(question, evidence), "catalog", List.of(), toolStatus.equals("no_tool") ? null : toolStatus);
         var reply = complete(evidence.values().stream().map(this::facts).toList(), question.history(), question.message());
         return reply.text() == null
                 ? new Reply(localAnswer(question, evidence), "catalog", List.of(), reply.status())

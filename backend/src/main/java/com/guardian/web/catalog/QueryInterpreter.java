@@ -65,7 +65,7 @@ public final class QueryInterpreter {
     }
 
     private static final String NUM = "(\\d+(?:[.,]\\d+)?)(?!\\d|\\s*ml)";
-    private static final String UNIT = "\\s*(k|nghin|ngan|tr|trieu|d|dong)?";
+    private static final String UNIT = "\\s*(k|nghin|ngan|trieu|tr|dong|d)?";
     private static final Pattern RANGE = Pattern.compile("(?:tu\\s*)?" + NUM + UNIT + "\\s*(?:-|den|toi|~)\\s*" + NUM + UNIT);
     private static final Pattern MAX = Pattern.compile("(?:duoi|<=?|toi da|khong qua|max|re hon|chi)\\s*" + NUM + UNIT);
     private static final Pattern MIN = Pattern.compile("(?:tren|>=?|tu|it nhat|min)\\s*" + NUM + UNIT);
@@ -134,7 +134,7 @@ public final class QueryInterpreter {
             double n = Double.parseDouble(num.replace(',', '.'));
             if (unit != null && unit.startsWith("tr")) n *= 1_000_000;
             else if (unit != null && (unit.equals("k") || unit.startsWith("ng"))) n *= 1000;
-            else if (n < 10_000) n *= 1000; // "duoi 300" hiểu là 300k
+            else if (unit == null && n < 10_000) n *= 1000; // "duoi 300" hiểu là 300k
             return n >= 1000 && n <= 100_000_000 ? (int) Math.round(n) : null;
         } catch (NumberFormatException e) {
             return null;
