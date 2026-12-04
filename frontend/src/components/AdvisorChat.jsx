@@ -27,14 +27,25 @@ const STARTERS = [
 ]
 
 export default function AdvisorChat({ context, category }) {
-  const { meta, storeId, store, quickAdd, setCompare, setStorePicker, toast } = useApp()
+  const { meta, storeId, store, quickAdd, setCompare, setStorePicker, toast, skinProfile } = useApp()
+  const usesProfile = skinProfile?.personalizationEnabled
   const list = useMemo(() => questions(meta), [meta])
+  const categoryOption = category && meta.departments.flatMap((d) => d.categories).find((x) => x.code === category)
   const initial = () => {
-    const c = category && meta.departments.flatMap((d) => d.categories).find((x) => x.code === category)
-    return c ? { groups: [{ id: c.code, label: c.name, value: c.code }] } : {}
+    const chosen = categoryOption
+      ? { groups: [{ id: categoryOption.code, label: categoryOption.name, value: categoryOption.code }] }
+      : {}
+    if (usesProfile) {
+      chosen.skin = list[0].options.filter((option) => option.value === skinProfile.skinType)
+      chosen.concerns = meta.concerns.filter((concern) => skinProfile.concerns.includes(concern.code))
+        .map((concern) => list[1].options.find((option) => option.value === concern.code)
+          || { id: concern.code, label: concern.name, value: concern.code })
+    }
+    return chosen
   }
   const [answers, setAnswers] = useState(initial)
-  const [step, setStep] = useState(0)
+  const firstStep = usesProfile ? (categoryOption ? 3 : 2) : 0
+  const [step, setStep] = useState(firstStep)
   const [draft, setDraft] = useState([]) // lựa chọn đang tick của câu nhiều đáp án
   const [refName, setRefName] = useState(null) // null | '' = đang chờ nhập tên
   const [refHits, setRefHits] = useState([])
@@ -63,7 +74,7 @@ export default function AdvisorChat({ context, category }) {
   }, [refName])
 
   function reset() {
-    setAnswers(initial()); setStep(0); setDraft([]); setRefName(null); setRefHits([]); setReference(null); setResult(null); setThread([]); setHistory([]); setFree('')
+    setAnswers(initial()); setStep(firstStep); setDraft([]); setRefName(null); setRefHits([]); setReference(null); setResult(null); setThread([]); setHistory([]); setFree('')
   }
 
   const values = (a, key) => (a[key] || []).map((x) => x.value)
@@ -231,6 +242,10 @@ export default function AdvisorChat({ context, category }) {
     <div className="chat">
       <div className="chat-body" ref={body} aria-live="polite">
         <Bot>Chào bạn! Mình là trợ lý tư vấn của Guardian. Bạn cứ kể mình nghe tình trạng da, tóc hay món đang cần tìm – mình sẽ tra sản phẩm, giá, ưu đãi và cửa hàng còn hàng giúp bạn. Hoặc trả lời vài câu hỏi nhanh bên dưới nhé.</Bot>
+        {usesProfile && <div className="chat-profile">
+          <Icon name="face" size={16} />
+          <Link to="/account/skin-profile">Hồ sơ da đang được dùng để tư vấn</Link>
+        </div>}
         {context && (
           <Bot>Bạn đang xem <b>{context.name}</b>. Bạn có thể hỏi nhanh bên dưới, hoặc trả lời câu hỏi để mình đối chiếu kỹ hơn.</Bot>
         )}
@@ -334,6 +349,8 @@ export default function AdvisorChat({ context, category }) {
       )}
       {!subject && thread.length === 0 && !pendingQuestion && (
         <div className="quick" aria-label="Câu hỏi gợi ý">
+          {usesProfile && <button type="button" className="opt" disabled={busy}
+            onClick={() => ask('Gợi ý sản phẩm theo hồ sơ da của tôi')}>Gợi ý theo hồ sơ da của tôi</button>}
           {STARTERS.map((q) => <button key={q} type="button" className="opt" disabled={busy} onClick={() => ask(q)}>{q}</button>)}
         </div>
       )}

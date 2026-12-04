@@ -6,12 +6,14 @@ import com.guardian.web.advisor.AdvisorChatService.Turn;
 import com.guardian.web.advisor.AdvisorToolChat;
 import com.guardian.web.advisor.AdvisorTools;
 import com.guardian.web.catalog.CatalogDtos.ProductCard;
+import com.guardian.web.skin.SkinProfileService.Profile;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.mock.http.client.MockClientHttpResponse;
 import org.springframework.web.client.RestClient;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.*;
@@ -119,6 +121,26 @@ class AdvisorToolChatTest {
         assertEquals("connected", outcome.status());
         assertTrue(outcome.reply().answer().startsWith("Chào bạn"));
         verify(tools, never()).execute(anyString(), any(), any(), anySet());
+    }
+
+    @Test
+    void sendsOnlySkinTypeAndConcernsFromTheOptedInProfile() {
+        var json = new ObjectMapper();
+        var tools = mock(AdvisorTools.class);
+        var provider = RestClient.builder().baseUrl("http://localhost:9999").requestInterceptor((request, body, execution) -> {
+            String prompt = json.readTree(body).path("messages").get(0).path("content").asText();
+            assertTrue(prompt.contains("Loại da: DRY"));
+            assertTrue(prompt.contains("TIGHT_DRY"));
+            assertFalse(prompt.contains("storeId=54"));
+            assertFalse(prompt.contains("2031-02-03"));
+            assertFalse(prompt.contains("97"));
+            return response(HttpStatus.OK, """
+                    {"choices":[{"message":{"content":"Bạn muốn tìm loại mỹ phẩm nào?"}}]}
+                    """);
+        }).build();
+        var profile = new Profile(54, "DRY", List.of("TIGHT_DRY"), 97, 96, Instant.parse("2031-02-03T00:00:00Z"), false, true);
+        var question = new Question("Gợi ý theo hồ sơ da của tôi", null, null, List.of());
+        assertEquals("connected", new AdvisorToolChat(tools, json).run(provider, "m", false, question, profile).status());
     }
 
     private static MockClientHttpResponse response(HttpStatus status, String json) {

@@ -5,7 +5,7 @@ import Icon from './Icon'
 export default function AccountNav() {
   const { customer, logout } = useApp()
   const links = [
-    ['/account', 'user', 'Thông tin tài khoản'], ['/account/orders', 'box', 'Đơn hàng của tôi'], ['/voucher', 'ticket', 'Voucher của tôi'],
+    ['/account', 'user', 'Thông tin tài khoản'], ['/account/skin-profile', 'face', 'Hồ sơ da'], ['/account/orders', 'box', 'Đơn hàng của tôi'], ['/voucher', 'ticket', 'Voucher của tôi'],
     ['/refill', 'clock', 'Nhắc mua lại'], ['/thong-bao', 'bell', 'Thông báo'], ['/stores', 'pin', 'Cửa hàng của tôi'],
   ]
   return (

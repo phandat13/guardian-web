@@ -85,6 +85,61 @@ public class ProductService {
 
     // ----------------------------------------------------------------
 
+    private static final Map<ProductCategory, List<ProductCategory>> COMPLEMENTS = Map.of(
+            ProductCategory.MAKEUP_REMOVER, List.of(ProductCategory.CLEANSER),
+            ProductCategory.CLEANSER, List.of(ProductCategory.MOISTURIZER, ProductCategory.SUNSCREEN),
+            ProductCategory.TONER, List.of(ProductCategory.MOISTURIZER, ProductCategory.SUNSCREEN),
+            ProductCategory.SERUM, List.of(ProductCategory.MOISTURIZER, ProductCategory.SUNSCREEN),
+            ProductCategory.MOISTURIZER, List.of(ProductCategory.CLEANSER, ProductCategory.SUNSCREEN),
+            ProductCategory.SUNSCREEN, List.of(ProductCategory.MAKEUP_REMOVER, ProductCategory.CLEANSER),
+            ProductCategory.MASK, List.of(ProductCategory.MOISTURIZER),
+            ProductCategory.SHAMPOO, List.of(ProductCategory.HAIR_TREATMENT),
+            ProductCategory.HAIR_TREATMENT, List.of(ProductCategory.SHAMPOO));
+
+    private record Pairing(List<Product> products, String source) {}
+
+    private Pairing pairings(Product main, Long storeId) {
+        Set<Long> available = storeId == null ? null : new HashSet<>(inventoryRepo.findAvailableProductIds(storeId));
+        List<Product> fromOrders = eligiblePairs(main, loadInOrder(extras.frequentlyPairedIds(main.getId())), available);
+        if (!fromOrders.isEmpty()) return new Pairing(fromOrders, "ORDERS");
+        List<Product> curated = eligiblePairs(main, loadInOrder(extras.pairIds(main.getId())), available);
+        if (!curated.isEmpty()) return new Pairing(curated, "CURATED");
+
+        List<ProductCategory> routine = COMPLEMENTS.getOrDefault(main.getCategory(), List.of());
+        if (routine.isEmpty()) return new Pairing(List.of(), null);
+        List<Product> candidates = productRepo.findByCategoryInAndActiveTrue(routine).stream()
+                .filter(p -> main.getCategory().getDepartment() != Department.FACE || main.getSkinTypes().isEmpty()
+                        || main.getSkinTypes().stream().anyMatch(skin -> p.hasSkinType(skin.getCode())))
+                .filter(p -> available == null || available.contains(p.getId()))
+                .sorted(Comparator.<Product>comparingLong(p -> main.getConcerns().stream().filter(c -> p.hasConcern(c.getCode())).count())
+                        .reversed().thenComparing(p -> !p.getBrand().equals(main.getBrand()))
+                        .thenComparing(Comparator.comparingInt(Product::getPopularity).reversed())
+                        .thenComparing(Product::getId))
+                .toList();
+        // Chọn tối đa một món cho mỗi bước bổ sung.
+        List<Product> choices = routine.stream()
+                .flatMap(category -> candidates.stream().filter(p -> p.getCategory() == category).limit(1)).toList();
+        return new Pairing(choices, "ROUTINE");
+    }
+
+    private List<Product> loadInOrder(List<Long> ids) {
+        if (ids.isEmpty()) return List.of();
+        Map<Long, Product> byId = productRepo.findAllById(ids).stream().collect(Collectors.toMap(Product::getId, p -> p));
+        return ids.stream().map(byId::get).filter(Objects::nonNull).toList();
+    }
+
+    private static List<Product> eligiblePairs(Product main, List<Product> candidates, Set<Long> available) {
+        Set<String> groups = new HashSet<>();
+        Set<Long> ids = new HashSet<>();
+        return candidates.stream()
+                .filter(Product::isActive)
+                .filter(p -> !p.getId().equals(main.getId())
+                        && (p.getVariantGroup() == null || !p.getVariantGroup().equals(main.getVariantGroup())))
+                .filter(p -> available == null || available.contains(p.getId()))
+                .filter(p -> ids.add(p.getId()) && (p.getVariantGroup() == null || groups.add(p.getVariantGroup())))
+                .limit(2).toList();
+    }
+
     private ProductDetail buildDetail(Product p, Long storeId) {
         List<Product> related = productRepo
                 .findByCategoryAndActiveTrueAndIdNot(p.getCategory(), p.getId()).stream()
@@ -94,17 +149,17 @@ public class ProductService {
                 .toList();
         List<Product> variants = p.getVariantGroup() == null ? List.of()
                 : productRepo.findByVariantGroupAndActiveTrueOrderByVolumeMl(p.getVariantGroup());
-        List<Product> pairs = productRepo.findAllById(extras.pairIds(p.getId())).stream().filter(Product::isActive).limit(2).toList();
+        Pairing pairing = pairings(p, storeId);
 
         ProductCard card = toCards(List.of(p), storeId).get(0);
         List<String> benefits = p.getBenefits() != null
                 ? Arrays.stream(p.getBenefits().split("\n")).filter(s -> !s.isBlank()).toList()
                 : List.of();
-        return new ProductDetail(card, p.getBarcode(), p.getSourceUrl(), p.getDescription(), benefits,
+        return new ProductDetail(card, p.getBarcode(), p.getSourceUrl(), p.getDetailSourceUrl(), p.getDescription(), benefits,
                 p.getKeyIngredients(), extras.ingredients(p.getKeyIngredients()), p.getUsageGuide(),
                 p.getStorage(), p.getCautions(), p.getDefaultDoseMl(), p.getDefaultTimesPerDay(),
                 p.getOrigin(), p.getMadeIn(), p.getShelfLife(), p.getFeatures(),
-                toCards(variants, storeId), extras.promotions(p.getId()), toCards(pairs, storeId),
+                toCards(variants, storeId), extras.promotions(p.getId()), toCards(pairing.products(), storeId), pairing.source(),
                 extras.ratingCounts(p.getId()), toCards(related, storeId));
     }
 
@@ -122,8 +177,7 @@ public class ProductService {
         if (storeId != null) {
             store = storeRepo.findById(storeId).orElseThrow(() -> ApiException.notFound("Cửa hàng"));
             Set<Long> ids = products.stream().map(Product::getId).collect(Collectors.toSet());
-            qty = inventoryRepo.findByProducts(ids).stream()
-                    .filter(i -> i.getStore().getId().equals(storeId))
+            qty = inventoryRepo.findAtStore(storeId, ids).stream()
                     .collect(Collectors.toMap(i -> i.getProduct().getId(), Inventory::getQuantity));
         }
         Store s = store;

@@ -6,6 +6,7 @@ import com.guardian.web.catalog.*;
 import com.guardian.web.catalog.CatalogDtos.ProductCard;
 import com.guardian.web.common.ApiException;
 import com.guardian.web.common.TextUtils;
+import com.guardian.web.skin.SkinProfileService.Profile;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -44,7 +45,16 @@ public class AdvisorService {
             "AGING", new Effect("Chống lão hóa", Set.of("AGING"), Set.of(), List.of("retinol", "peptide")),
             "REPAIR", new Effect("Phục hồi", Set.of("IRRITATION"), Set.of(), List.of("panthenol", "ceramide", "centella")));
 
+    public RecommendResponse forSkinProfile(Profile profile, Long storeId) {
+        return recommend(new RecommendRequest(profile.skinType(), profile.concerns(), List.of(), List.of(),
+                null, null, storeId, null), true);
+    }
+
     public RecommendResponse recommend(RecommendRequest req) {
+        return recommend(req, false);
+    }
+
+    private RecommendResponse recommend(RecommendRequest req, boolean fromProfile) {
         boolean unknownSkin = "UNKNOWN".equalsIgnoreCase(req.skinType());
         String skinName = unknownSkin ? "chưa xác định"
                 : skinTypeRepo.findById(req.skinType()).map(SkinType::getName)
@@ -65,7 +75,7 @@ public class AdvisorService {
                 .filter(p -> req.budget() == null || p.getPrice() <= req.budget())
                 .filter(p -> req.minBudget() == null || p.getPrice() >= req.minBudget())
                 .filter(p -> !p.getId().equals(req.excludeId()))
-                .filter(p -> unknownSkin || p.getSkinTypes().isEmpty() || p.hasSkinType(req.skinType()))
+                .filter(p -> unknownSkin || (!fromProfile && p.getSkinTypes().isEmpty()) || p.hasSkinType(req.skinType()))
                 .filter(p -> p.getCategory().getDepartment() != Department.FACE
                         || concerns.isEmpty() || concerns.keySet().stream().anyMatch(p::hasConcern))
                 .filter(p -> effects.isEmpty() || effects.stream().anyMatch(effect -> matchesEffect(p, effect)))
@@ -76,7 +86,9 @@ public class AdvisorService {
         productService.toCards(candidates, req.storeId()).forEach(c -> cards.put(c.id(), c));
 
         // 3. Chấm điểm + giải thích
-        List<Recommendation> ranked = candidates.stream().map(p -> {
+        List<Recommendation> ranked = candidates.stream()
+                .filter(p -> !fromProfile || cards.get(p.getId()).stock() == null || cards.get(p.getId()).stock().available())
+                .map(p -> {
             ProductCard card = cards.get(p.getId());
             int score = 0;
             List<String> reasons = new ArrayList<>();
@@ -122,7 +134,7 @@ public class AdvisorService {
         }).sorted(Comparator.comparingInt(Recommendation::score).reversed()
                         .thenComparing(r -> r.product().rating(), Comparator.reverseOrder())
                         .thenComparingInt(r -> r.product().price()))
-                .limit(AdvisorCatalogSearch.LIMIT)
+                .limit(fromProfile ? 5 : AdvisorCatalogSearch.LIMIT)
                 .toList();
 
         String budget = req.minBudget() != null && req.budget() != null

@@ -11,6 +11,9 @@ export function AppProvider({ children }) {
   const [meta, setMeta] = useState(null)
   const [cart, setCart] = useState(null)
   const [customer, setCustomer] = useState(null)
+  const [skinProfileState, setSkinProfileState] = useState(null)
+  const profileRequest = useRef(0)
+  const customerId = customer?.id
   // null = khách chưa chọn cửa hàng -> chưa hiển thị tình trạng nhận tại cửa hàng
   const [storeId, setStoreIdState] = useState(() => Number(localStorage.getItem(STORE_KEY)) || null)
   const [storePicker, setStorePicker] = useState(null) // { product?, onPick? }
@@ -49,6 +52,28 @@ export function AppProvider({ children }) {
     })()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  const refreshSkinProfile = useCallback(async () => {
+    if (!customerId) return null
+    const request = ++profileRequest.current
+    try {
+      const data = await api('/api/skin-profile')
+      if (request === profileRequest.current) setSkinProfileState({ customerId, data })
+      return data
+    } catch (e) {
+      if (request === profileRequest.current) setSkinProfileState({ customerId, error: e.message })
+      throw e
+    }
+  }, [customerId])
+
+  useEffect(() => {
+    if (customerId) refreshSkinProfile().catch(() => {})
+    return () => { profileRequest.current++ }
+  }, [customerId, refreshSkinProfile])
+
+  const skinProfileView = skinProfileState?.customerId === customerId ? skinProfileState : null
+  const skinProfile = skinProfileView?.data?.profile
+  const advisorProfileKey = skinProfile?.personalizationEnabled ? skinProfile.measuredAt : 'general'
 
   async function loadCart() {
     const id = localStorage.getItem(CART_KEY)
@@ -162,6 +187,8 @@ export function AppProvider({ children }) {
       /* bỏ qua */
     }
     setToken(null)
+    setSkinProfileState(null)
+    setCustomer(null)
     // Giỏ cũ gắn với tài khoản (giá Hội Cam) -> chuyển các món sang giỏ khách mới, tính lại giá thường
     const items = cart?.items || []
     localStorage.removeItem(CART_KEY)
@@ -178,7 +205,6 @@ export function AppProvider({ children }) {
       toast('Đã đăng xuất. Có lỗi khi chuyển giỏ hàng: ' + e.message)
     } finally {
       setCart(guestCart)
-      setCustomer(null)
     }
   }
 
@@ -186,7 +212,7 @@ export function AppProvider({ children }) {
 
   const value = {
     meta, bootError, cart, customer, storeId, store, toastMsg,
-    loginOpen, setLoginOpen,
+    loginOpen, setLoginOpen, skinProfile, skinProfileView, refreshSkinProfile, advisorProfileKey,
     toast, refreshCart, addToCart, addMany, quickAdd, recordView, recordSearch,
     storePicker, setStorePicker, advisor, openAdvisor, closeAdvisor, compare, setCompare, wishlist, toggleWish, updateQty, setDelivery, applyVoucher, removeVoucher,
     setStoreId, clearStore, requireLogin, onLoggedIn, logout, setCustomer,

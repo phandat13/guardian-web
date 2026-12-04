@@ -9,7 +9,7 @@ export const isNarrow = () => window.matchMedia('(max-width: 820px)').matches
 
 /** Khung chat nổi góc phải dưới (máy tính); trên điện thoại chuyển sang trang /advice. */
 export default function AdvisorWidget() {
-  const { meta, advisor, openAdvisor, closeAdvisor } = useApp()
+  const { meta, advisor, openAdvisor, closeAdvisor, customer, advisorProfileKey } = useApp()
   const { pathname } = useLocation()
   const nav = useNavigate()
   useEffect(() => {
@@ -33,7 +33,7 @@ export default function AdvisorWidget() {
           <button aria-label="Mở toàn trang" onClick={() => { closeAdvisor(); nav('/advice') }}>⤢</button>
           <button aria-label="Đóng" onClick={closeAdvisor}><Icon name="x" /></button>
         </header>
-        <AdvisorChat key={advisor.product?.id || 'general'} context={advisor.product} />
+        <AdvisorChat key={JSON.stringify([customer?.id, advisorProfileKey, advisor.product?.id])} context={advisor.product} />
       </section>
     </>
   )

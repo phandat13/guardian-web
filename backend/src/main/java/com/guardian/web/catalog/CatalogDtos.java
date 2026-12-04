@@ -27,13 +27,14 @@ public final class CatalogDtos {
     public record PromotionDto(Long id, String title, String giftName, int giftValue, LocalDate startsOn, LocalDate endsOn) {}
 
     /** ratingCounts: số đánh giá theo 1..5 sao. */
-    public record ProductDetail(ProductCard product, String barcode, String sourceUrl, String description, List<String> benefits,
+    public record ProductDetail(ProductCard product, String barcode, String sourceUrl, String detailSourceUrl,
+                                String description, List<String> benefits,
                                 String keyIngredients, List<IngredientInfo> ingredients, String usageGuide,
                                 String storage, String cautions,
                                 BigDecimal defaultDoseMl, int defaultTimesPerDay,
                                 String origin, String madeIn, String shelfLife, String features,
                                 List<ProductCard> variants, List<PromotionDto> promotions,
-                                List<ProductCard> boughtTogether, List<Long> ratingCounts,
+                                List<ProductCard> boughtTogether, String pairingSource, List<Long> ratingCounts,
                                 List<ProductCard> related) {}
 
     public record ReviewDto(Long id, int rating, String content, String author, LocalDateTime createdAt) {}
