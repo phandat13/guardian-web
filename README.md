@@ -22,9 +22,15 @@ mvn spring-boot:run          # Flyway tự tạo bảng + nạp dữ liệu mẫ
 
 # 3. Frontend (mở terminal mới)
 cd frontend
-npm install
+npm ci
 npm run dev                  # http://localhost:5173
 ```
+
+Sau khi pull hoặc đổi nhánh có thay đổi `frontend/package-lock.json`, dừng Vite
+bằng `Ctrl+C`, chạy lại `npm ci` trong thư mục `frontend`, rồi chạy `npm run dev`.
+Nếu Vite báo `Failed to resolve import "qrcode"`, bước này sẽ cài lại các thư viện
+đúng theo lockfile, gồm cả thư viện QR, mã vạch và quét mã. Trên Windows, chạy các
+lệnh trong PowerShell hoặc terminal của IDE.
 
 Chạy toàn bộ bằng Docker (không cần cài Java/Node):
 
