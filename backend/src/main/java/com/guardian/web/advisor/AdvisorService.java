@@ -110,7 +110,7 @@ public class AdvisorService {
             if (req.budget() != null) reasons.add("Giá " + TextUtils.money(p.getPrice()) + " – trong ngân sách");
             if (card.stock() != null) {
                 if (card.stock().available()) score += 1;
-                else cautions.add("Tạm hết tại " + card.stock().storeName() + " – có thể đổi điểm nhận hoặc giao tận nơi");
+                    else cautions.add("Tạm hết trong dữ liệu demo tại " + card.stock().storeName() + " – có thể đổi điểm nhận hoặc giao tận nơi");
             }
             if (ingredients.isBlank()) cautions.add("Chưa có dữ liệu thành phần");
             if (ingredients.contains("salicylic") || ingredients.contains("retinol")) {
@@ -126,9 +126,13 @@ public class AdvisorService {
                 .limit(MAX_RESULTS)
                 .toList();
 
+        String budget = req.minBudget() != null && req.budget() != null
+                ? TextUtils.money(req.minBudget()) + " – " + TextUtils.money(req.budget())
+                : req.minBudget() != null ? "Từ " + TextUtils.money(req.minBudget())
+                : req.budget() != null ? "Tối đa " + TextUtils.money(req.budget()) : "Ngân sách linh hoạt";
         String summary = "Da " + skinName.toLowerCase()
                 + (concerns.isEmpty() ? "" : " · " + String.join(", ", concerns.values()))
-                + (req.budget() == null ? " · Ngân sách linh hoạt" : " · Tối đa " + TextUtils.money(req.budget()));
+                + " · " + budget;
 
         List<String> notes = new ArrayList<>();
         notes.add("Gợi ý dựa trên nhãn sản phẩm đã kiểm duyệt, không thay thế tư vấn y khoa.");
@@ -143,20 +147,21 @@ public class AdvisorService {
 
     /** Tình huống "Nên chọn A hay B?": so giá, giá/ml, độ khớp loại da & vấn đề da. */
     public CompareResponse compare(CompareRequest req) {
-        Product a = productRepo.findById(req.productA()).orElseThrow(() -> ApiException.notFound("Sản phẩm A"));
-        Product b = productRepo.findById(req.productB()).orElseThrow(() -> ApiException.notFound("Sản phẩm B"));
+        Product a = productService.findActive(req.productA());
+        Product b = productService.findActive(req.productB());
         List<CompareRow> rows = new ArrayList<>();
 
         rows.add(new CompareRow("Giá", TextUtils.money(a.getPrice()), TextUtils.money(b.getPrice()),
                 a.getPrice() == b.getPrice() ? "=" : a.getPrice() < b.getPrice() ? "A" : "B"));
-        double pa = (double) a.getPrice() / a.getVolumeMl(), pb = (double) b.getPrice() / b.getVolumeMl();
-        rows.add(new CompareRow("Giá / ml", TextUtils.money((int) Math.round(pa)), TextUtils.money((int) Math.round(pb)),
-                Math.abs(pa - pb) < 1 ? "=" : pa < pb ? "A" : "B"));
-        rows.add(new CompareRow("Dung tích", a.getVolumeLabel(), b.getVolumeLabel(),
-                a.getVolumeMl() == b.getVolumeMl() ? "=" : a.getVolumeMl() > b.getVolumeMl() ? "A" : "B"));
+        if (a.hasLiquidVolume() && b.hasLiquidVolume()) {
+            double pa = (double) a.getPrice() / a.getVolumeMl(), pb = (double) b.getPrice() / b.getVolumeMl();
+            rows.add(new CompareRow("Giá / ml", TextUtils.money((int) Math.round(pa)), TextUtils.money((int) Math.round(pb)),
+                    Math.abs(pa - pb) < 1 ? "=" : pa < pb ? "A" : "B"));
+        }
+        rows.add(new CompareRow("Quy cách", nz(a.getVolumeLabel()), nz(b.getVolumeLabel()), "-"));
         if (req.skinType() != null) {
             boolean ma = a.hasSkinType(req.skinType()), mb = b.hasSkinType(req.skinType());
-            rows.add(new CompareRow("Hợp loại da đã chọn", ma ? "Có" : "Không", mb ? "Có" : "Không",
+            rows.add(new CompareRow("Hợp loại da đã chọn", skinMatch(a, ma), skinMatch(b, mb),
                     ma == mb ? "=" : ma ? "A" : "B"));
         }
         if (req.concern() != null) {
@@ -175,5 +180,9 @@ public class AdvisorService {
         return new CompareResponse(cards.get(0), cards.get(1), rows, verdict);
     }
 
-    private static String nz(String s) { return s == null ? "—" : s; }
+    private static String skinMatch(Product p, boolean matches) {
+        return p.getSkinTypes().isEmpty() ? "Chưa có dữ liệu" : matches ? "Có" : "Không";
+    }
+
+    private static String nz(String s) { return s == null || s.isBlank() ? "—" : s; }
 }

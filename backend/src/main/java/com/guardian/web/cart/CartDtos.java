@@ -25,7 +25,7 @@ public final class CartDtos {
     /** unitPrice = giá thực tính (đã áp giá Hội Cam nếu là thành viên). listPrice = giá bán thường. */
     public record CartLine(Long productId, String sku, String brand, String name, String category, String volumeLabel, String imageUrl,
                            String tint, int unitPrice, int listPrice, Integer originalPrice, Integer memberPrice,
-                           int quantity, int lineTotal, int availableAtStore, boolean enoughAtStore,
+                           int quantity, int lineTotal, int availableAtStore, boolean enoughAtStore, boolean active,
                            List<String> gifts) {}
 
     /** Thông tin voucher kèm điều kiện, số tiền còn thiếu -> hiển thị rõ ngay trong giỏ. */

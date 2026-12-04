@@ -56,6 +56,9 @@ function Form() {
 
   if (!cart) return <p className="loading">Đang tải…</p>
   if (!cart.items.length) return <div className="empty"><h2>Giỏ hàng đang trống</h2><Link to="/search" className="btn orange">Mua sắm</Link></div>
+  if (cart.items.some((l) => l.active === false)) return (
+    <div className="empty"><h2>Giỏ có sản phẩm đã gỡ khỏi danh mục</h2><Link to="/cart" className="btn orange">Quay lại giỏ hàng</Link></div>
+  )
 
   const pickup = cart.deliveryMode === 'PICKUP'
   const method = pay.method && !(pickup && pay.method === 'COD') && !(!pickup && pay.method === 'PAY_AT_STORE')

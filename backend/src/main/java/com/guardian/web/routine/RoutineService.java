@@ -33,7 +33,6 @@ public class RoutineService {
                     new Template(ProductCategory.MOISTURIZER, "Dưỡng ẩm", "Dùng sản phẩm bạn đã có, nếu phù hợp")));
 
     private final RoutineStepRepository stepRepo;
-    private final ProductRepository productRepo;
     private final ProductService productService;
     private final CustomerRepository customerRepo;
 
@@ -41,7 +40,9 @@ public class RoutineService {
     public RoutineDto get(Customer customer) {
         List<RoutineStep> saved = customer == null ? List.of() : stepRepo.findByCustomerId(customer.getId());
         Map<String, Product> chosen = new HashMap<>();
-        saved.forEach(s -> { if (s.getProduct() != null) chosen.put(key(s.getPeriod(), s.getStepCategory()), s.getProduct()); });
+        saved.forEach(s -> {
+            if (s.getProduct() != null && s.getProduct().isActive()) chosen.put(key(s.getPeriod(), s.getStepCategory()), s.getProduct());
+        });
         return new RoutineDto(!saved.isEmpty(), build(RoutinePeriod.MORNING, chosen), build(RoutinePeriod.EVENING, chosen));
     }
 
@@ -62,7 +63,7 @@ public class RoutineService {
             step.setStepOrder(order);
             step.setStepCategory(cat);
             if (s.productId() != null) {
-                Product p = productRepo.findById(s.productId()).orElseThrow(() -> ApiException.notFound("Sản phẩm"));
+                Product p = productService.findActive(s.productId());
                 if (p.getCategory() != cat)
                     throw ApiException.badRequest("CATEGORY_MISMATCH", p.getName() + " không thuộc bước " + cat.getLabel());
                 step.setProduct(p);

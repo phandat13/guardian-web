@@ -166,9 +166,19 @@ export default function AdvisorChat({ context, routine, category }) {
 
   const askSize = () => guard(async () => {
     const d = await api('/api/products/' + subject.id)
-    const rows = d.variants.length > 1 ? d.variants : items.map((x) => x.product)
-    say('Nên mua dung tích nào để tiết kiệm hơn?', <SizeAnswer rows={rows} dose={Number(d.defaultDoseMl) * d.defaultTimesPerDay} sameProduct={d.variants.length > 1} />)
+    const variants = d.variants.filter((p) => p.liquidVolume)
+    const sameProduct = variants.length > 1
+    const rows = sameProduct ? variants : [subject, ...items.map((x) => x.product).filter((p) => p.id !== subject.id)]
+    say('Nên mua dung tích nào để tiết kiệm hơn?', <SizeAnswer rows={rows.filter((p) => p.liquidVolume)}
+      dose={Number(d.defaultDoseMl) * d.defaultTimesPerDay} sameProduct={sameProduct} />)
   })
+
+  function relaxBudget() {
+    const flexible = list.find((q) => q.key === 'budget').options.find((o) => o.id === 'b6')
+    const next = { ...answers, budget: [flexible] }
+    setAnswers(next)
+    finish(next, reference)
+  }
 
   const quick = [
     ['Có hợp da tôi không?', askFit], ['Nên chọn A hay B?', askCompare], ['Có món rẻ hơn?', askCheaper],
@@ -224,7 +234,10 @@ export default function AdvisorChat({ context, routine, category }) {
             <Bot>
               {items.length
                 ? <>Dựa trên <b>{result.summary}</b>, đây là {items.length} lựa chọn phù hợp nhất.</>
-                : <>Chưa có sản phẩm khớp với <b>{result.summary}</b>. Thử nới ngân sách hoặc đổi nhóm sản phẩm.</>}
+                : <>Chưa có sản phẩm khớp với <b>{result.summary}</b>. Bạn có thể đổi tiêu chí để xem thêm.</>}
+              {!items.length && answers.budget?.[0]?.id !== 'b6' && (
+                <><br /><button className="textbtn" onClick={relaxBudget}>Xem theo ngân sách linh hoạt</button></>
+              )}
               {!store && <><br /><button className="textbtn" onClick={() => setStorePicker({})}>Chọn cửa hàng để xem tình trạng hàng</button></>}
             </Bot>
             {items.map((r) => (
@@ -338,10 +351,11 @@ function CompareAnswer({ c }) {
 }
 
 function SizeAnswer({ rows, dose, sameProduct }) {
+  if (!rows.length) return <p>Chưa có dung tích theo ml để tính đơn giá và thời gian dùng.</p>
   const sorted = [...rows].sort((a, b) => a.price / a.volumeMl - b.price / b.volumeMl)
   return (
     <>
-      <p>{sameProduct ? 'Các dung tích của cùng sản phẩm' : 'Sản phẩm này chỉ có một dung tích, mình so các món đã gợi ý'} (ước tính dùng {dose} ml/ngày):</p>
+      <p>{sameProduct ? 'Các dung tích của cùng sản phẩm' : 'Các lựa chọn có dung tích theo ml'} (giả định dùng {dose} ml/ngày):</p>
       <table className="mini-table">
         <thead><tr><th>Sản phẩm</th><th>Giá/ml</th><th>Dùng khoảng</th></tr></thead>
         <tbody>

@@ -41,6 +41,9 @@ public class Product {
     @Column(name = "image_url")
     private String imageUrl;
 
+    @Column(name = "source_url")
+    private String sourceUrl;
+
     private String tint;
 
     @Column(columnDefinition = "TEXT")
@@ -88,6 +91,10 @@ public class Product {
     private boolean exclusive;
     private int popularity;
 
+    public boolean hasLiquidVolume() {
+        return volumeMl > 0 && volumeLabel.endsWith("ml");
+    }
+
     /** % giảm so với giá niêm yết (0 nếu không giảm). */
     public int discountPercent() {
         if (originalPrice == null || originalPrice <= price) return 0;
@@ -127,7 +134,7 @@ public class Product {
     void buildSearchText() {
         StringBuilder sb = new StringBuilder()
                 .append(brand).append(' ').append(name).append(' ')
-                .append(productType).append(' ').append(volumeMl).append(" ml ")
+                .append(productType).append(' ').append(volumeLabel).append(' ')
                 .append(category);
         skinTypes.forEach(s -> sb.append(' ').append(s.getName()));
         concerns.forEach(c -> sb.append(' ').append(c.getName()));

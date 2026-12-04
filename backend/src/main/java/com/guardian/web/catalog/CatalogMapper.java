@@ -18,7 +18,7 @@ public final class CatalogMapper {
                 .sorted(Comparator.comparingInt(Concern::getSortOrder))
                 .map(c -> new Option(c.getCode(), c.getName())).toList();
         return new ProductCard(p.getId(), p.getSku(), p.getBrand(), p.getName(), p.getProductType(),
-                p.getCategory().name(), p.getCategory().getDepartment().name(), p.getVolumeMl(), p.getVolumeLabel(),
+                p.getCategory().name(), p.getCategory().getDepartment().name(), p.getVolumeMl(), p.getVolumeLabel(), p.hasLiquidVolume(),
                 p.getPrice(), p.getOriginalPrice(), p.discountPercent(), p.getMemberPrice(),
                 rating, ratingCount, p.isExclusive(), hasGift,
                 p.getImageUrl(), p.getTint(), skins, concerns, stock);

@@ -3,7 +3,7 @@ package com.guardian.web.refill;
 import com.guardian.web.auth.Customer;
 import com.guardian.web.auth.CustomerRepository;
 import com.guardian.web.catalog.Product;
-import com.guardian.web.catalog.ProductRepository;
+import com.guardian.web.catalog.ProductCategory;
 import com.guardian.web.catalog.ProductService;
 import com.guardian.web.common.ApiException;
 import com.guardian.web.refill.RefillDtos.*;
@@ -32,19 +32,18 @@ import java.util.List;
 public class RefillService {
 
     private final RefillReminderRepository reminderRepo;
-    private final ProductRepository productRepo;
     private final ProductService productService;
     private final CustomerRepository customerRepo;
 
     @Transactional(readOnly = true)
     public Estimate estimate(RefillInput in) {
-        Product p = productRepo.findById(in.productId()).orElseThrow(() -> ApiException.notFound("Sản phẩm"));
+        Product p = refillProduct(in.productId());
         LocalDate start = in.startDate() == null ? LocalDate.now() : in.startDate();
         return compute(p, in.doseMl(), in.timesPerDay(), in.leadDays(), start);
     }
 
     public ReminderDto create(Customer customer, RefillInput in) {
-        Product p = productRepo.findById(in.productId()).orElseThrow(() -> ApiException.notFound("Sản phẩm"));
+        Product p = refillProduct(in.productId());
         LocalDate start = in.startDate() == null ? LocalDate.now() : in.startDate();
         Estimate e = compute(p, in.doseMl(), in.timesPerDay(), in.leadDays(), start);
 
@@ -63,11 +62,13 @@ public class RefillService {
 
     @Transactional(readOnly = true)
     public List<ReminderDto> list(Customer customer) {
-        return reminderRepo.findByCustomerIdOrderByRemindOnAsc(customer.getId()).stream().map(this::toDto).toList();
+        return reminderRepo.findByCustomerIdOrderByRemindOnAsc(customer.getId()).stream()
+                .filter(r -> r.getProduct().isActive()).map(this::toDto).toList();
     }
 
     public ReminderDto toggle(Customer customer, Long id, boolean enabled) {
         RefillReminder r = owned(customer, id);
+        if (enabled) refillProduct(r.getProduct().getId());
         r.setEnabled(enabled);
         return toDto(r);
     }
@@ -91,6 +92,13 @@ public class RefillService {
     }
 
     // ----------------------------------------------------------------
+
+    private Product refillProduct(Long id) {
+        Product p = productService.findActive(id);
+        if (!p.hasLiquidVolume() || p.getCategory() == ProductCategory.SUPPLEMENT)
+            throw ApiException.badRequest("VOLUME_UNAVAILABLE", "Chọn sản phẩm chăm sóc có dung tích theo ml để ước tính.");
+        return p;
+    }
 
     private Estimate compute(Product p, BigDecimal dose, int times, int lead, LocalDate start) {
         BigDecimal perDay = dose.multiply(BigDecimal.valueOf(times));

@@ -60,6 +60,8 @@ public class OrderService {
     public OrderDto place(PlaceOrder req, Customer customer) {
         Cart cart = cartService.load(req.cartId());
         if (cart.getItems().isEmpty()) throw ApiException.badRequest("CART_EMPTY", "Giỏ đang trống");
+        if (cart.getItems().stream().anyMatch(item -> !item.getProduct().isActive()))
+            throw ApiException.badRequest("PRODUCT_RETIRED", "Vui lòng xóa sản phẩm đã gỡ khỏi giỏ trước khi thanh toán.");
 
         boolean pickup = cart.getDeliveryMode() == DeliveryMode.PICKUP;
         if (pickup && cart.getStore() == null)

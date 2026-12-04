@@ -71,7 +71,7 @@ public class SmartSearchService {
                     .map(Product::getId).collect(Collectors.toSet());
             case "TRAVEL" -> all.stream().filter(p -> {
                         String label = TextUtils.fold(p.getVolumeLabel());
-                        boolean liquid = label.matches("\\d+(ml| g)");
+                        boolean liquid = label.matches("\\d+\\s?(ml|g)") && p.getVolumeMl() > 0;
                         boolean mini = TextUtils.fold(p.getName()).contains("mini");
                         // Cỡ du lịch: bản mini, hoặc chai/tuýp <= 50 ml của loại thường bán cỡ lớn
                         return mini || (liquid && p.getVolumeMl() <= 50 && TRAVEL_SIZE.contains(p.getCategory()));
@@ -153,7 +153,8 @@ public class SmartSearchService {
         Comparator<Product> order = switch (in.sort() == null ? "" : in.sort()) {
             case "price_asc" -> Comparator.comparingInt(Product::getPrice);
             case "price_desc" -> Comparator.comparingInt(Product::getPrice).reversed();
-            case "price_per_ml" -> Comparator.<Product>comparingDouble(p -> (double) p.getPrice() / p.getVolumeMl());
+            case "price_per_ml" -> Comparator.comparingDouble(p -> p.hasLiquidVolume()
+                    ? (double) p.getPrice() / p.getVolumeMl() : Double.POSITIVE_INFINITY);
             case "name" -> Comparator.<Product, String>comparing(p -> p.getBrand() + " " + p.getName());
             case "popular" -> Comparator.comparingInt(Product::getPopularity).reversed();
             case "discount" -> Comparator.comparingInt(Product::discountPercent).reversed();
@@ -255,7 +256,7 @@ public class SmartSearchService {
 
     private static boolean inVolume(Product p, String code) {
         String label = p.getVolumeLabel();
-        if (!(label.endsWith("ml") || label.endsWith(" g"))) return false; // viên, miếng... không tính dung tích
+        if (p.getVolumeMl() <= 0 || !(label.endsWith("ml") || label.endsWith(" g"))) return false;
         String[] r = code.split("-", -1);
         if (r.length != 2) return false;
         int v = p.getVolumeMl();

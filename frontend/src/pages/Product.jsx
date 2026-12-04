@@ -227,8 +227,9 @@ export default function Product() {
           <details id="tab-usage" className="acc" open>
             <summary>Hướng dẫn sử dụng</summary>
             <p>{d.usageGuide}</p>
-            <p><b>Tần suất tham khảo:</b> {d.defaultTimesPerDay} lần/ngày, khoảng {Number(d.defaultDoseMl)} ml mỗi lần.{' '}
-              <Link to={'/refill?productId=' + p.id}>Ước tính ngày cần mua lại</Link></p>
+            {p.liquidVolume && p.category !== 'SUPPLEMENT' && (
+              <p><Link to={'/refill?productId=' + p.id}>Ước tính ngày cần mua lại theo nhịp sử dụng của bạn</Link></p>
+            )}
           </details>
         </div>
 
@@ -237,10 +238,11 @@ export default function Product() {
           <table className="specs">
             <tbody>
               {[['Thương hiệu', p.brand], ['SKU', p.sku], ['Xuất xứ thương hiệu', d.origin], ['Nơi sản xuất', d.madeIn],
-                ['Hạn sử dụng', d.shelfLife], ['Dung tích', p.volumeLabel], ['Phân loại', p.productType], ['Đặc tính', d.features],
+                ['Hạn sử dụng', d.shelfLife], ['Quy cách', p.volumeLabel], ['Phân loại', p.productType], ['Đặc tính', d.features],
                 ['Mã vạch', d.barcode]].map(([k, v]) => <tr key={k}><th>{k}</th><td>{v || 'Đang cập nhật'}</td></tr>)}
             </tbody>
           </table>
+          {d.sourceUrl && <p><a className="textbtn" href={d.sourceUrl} target="_blank" rel="noreferrer">Nguồn thông tin và ảnh sản phẩm</a></p>}
           <div className="assure">
             <p><Icon name="refresh" /> Đổi trả miễn phí 30 ngày</p>
             <p><Icon name="shield" /> Cam kết 100% chính hãng</p>

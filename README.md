@@ -2,7 +2,7 @@
 
 Web mô phỏng đề xuất "Location – Website & App" của nhóm RMk Group 7 (Retail Marketing – Guardian).
 Giao diện phỏng theo bố cục guardian.com.vn và các mockup trong tài liệu đề xuất; đây **không phải website chính thức**.
-Dữ liệu giá, tồn kho, mã vạch, ưu đãi, địa chỉ cửa hàng, OTP và thanh toán đều là **dữ liệu mẫu / giả lập**.
+Danh mục, ảnh và giá tham khảo lấy theo Guardian Việt Nam ngày 04/12/2026. Tồn kho, giá Hội Cam, quà tặng, địa chỉ cửa hàng, OTP và thanh toán là **dữ liệu mô phỏng**.
 
 | Phần | Công nghệ | Cổng |
 |---|---|---|
@@ -44,7 +44,7 @@ guardian-web/
 │   ├── pom.xml, Dockerfile
 │   └── src/main/
 │       ├── resources/application.yml
-│       ├── resources/db/migration/V1 … V4__guardian_web_parity.sql, V5__mock_data_for_testing.sql
+│       ├── resources/db/migration/V1 … V7__verified_guardian_catalog.sql
 │       └── java/com/guardian/web/
 │           ├── catalog/   sản phẩm, ngành hàng, bộ lọc, đánh giá, quà tặng, cửa hàng, tồn kho
 │           ├── cart/      giỏ hàng khách vãng lai, voucher Hội Cam, cửa hàng đủ hàng
@@ -106,7 +106,8 @@ guardian-web/
 - Ưu đãi quà tặng mẫu trong V4 chạy từ 25/11/2026 đến 27/12/2026; sau ngày này hãy sửa ngày trong bảng `promotions`.
 - Không seed sẵn đánh giá; sao chỉ xuất hiện khi có người đăng nhập và viết đánh giá.
 - Nút “Xem giao diện app” ở dải trên cùng mở web trong khung điện thoại 393px (iframe, dùng chung giỏ hàng và đăng nhập); trên màn hình hẹp có thanh điều hướng dưới đáy.
-- **Ảnh sản phẩm** dùng tệp theo SKU trong `frontend/src/assets/products`, ví dụ `<SKU>.webp` và `<SKU>-2.webp` cho góc chụp thứ hai. Sản phẩm thiếu ảnh dùng ảnh chụp theo nhóm có nhãn “Ảnh minh họa”. Xem [nguồn ảnh và giấy phép](frontend/public/nguon-anh.html).
+- **Ảnh sản phẩm** lấy từ danh mục Guardian và lưu trong `frontend/public/images/catalog`. Mỗi trang chi tiết có liên kết đến ảnh và thông tin nguồn. Xem [nguồn ảnh](frontend/public/nguon-anh.html).
 - **Ảnh banner** dùng ảnh chụp Pexels và Unsplash. Xem [hướng dẫn thay ảnh](frontend/src/assets/banners/README.md).
-- `V5__mock_data_for_testing.sql` thêm 230 sản phẩm của **thương hiệu hư cấu** (id 200+) và 21 cửa hàng mẫu ở 12 tỉnh/thành (TTTM, mặt phố, kiosk sân bay, cửa hàng 24/7). Dữ liệu được sắp để mọi lựa chọn của AI Beauty Advisor (nhóm sản phẩm × 6 mức ngân sách × loại da, vấn đề da, hiệu quả) đều có ≥ 3 gợi ý. Bản chạy thật: xoá file này trước lần chạy Flyway đầu tiên. File sinh bằng `python backend/scripts/gen_v5_mock_data.py <đường dẫn V5>`; muốn đổi dữ liệu thì sửa script rồi sinh lại (chỉ trước khi DB đã chạy V5).
-- Muốn reset dữ liệu: `docker compose down -v` rồi chạy lại (Flyway nạp lại V1–V6).
+- `V7__verified_guardian_catalog.sql` đưa 431 SKU đã đối chiếu vào 17 nhóm, tắt toàn bộ 230 SKU hư cấu từ V5 và những mục cũ chưa đối chiếu đúng phiên bản. Mục đã gỡ vẫn giữ ID cho lịch sử đơn hàng. Flyway tự nâng cấp từ V6, giữ các tệp migration cũ để bảo toàn checksum.
+- **Kịch bản demo** có thể bắt đầu với Cetaphil Gentle Skin Cleanser 125 ml, d’Alba First Spray Serum 100 ml hoặc Anessa Perfect UV 20/60 ml. Thử AI theo loại da, chọn các mức giá hoặc dùng nút “Xem theo ngân sách linh hoạt” khi một khoảng giá chưa có hàng. Thử lọc tồn kho và nhận hàng tại Bến Thành (tồn kho demo).
+- Muốn reset dữ liệu: `docker compose down -v` rồi chạy lại (Flyway nạp lại V1–V7).

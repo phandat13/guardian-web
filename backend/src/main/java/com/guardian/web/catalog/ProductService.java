@@ -23,13 +23,13 @@ public class ProductService {
     private final CatalogExtras extras;
 
     public ProductDetail detail(Long id, Long storeId) {
-        Product p = productRepo.findById(id).orElseThrow(() -> ApiException.notFound("Sản phẩm"));
+        Product p = findActive(id);
         return buildDetail(p, storeId);
     }
 
     /** Quét mã vạch trên app -> mở đúng trang sản phẩm. */
     public ProductDetail byBarcode(String barcode, Long storeId) {
-        Product p = productRepo.findByBarcode(barcode)
+        Product p = productRepo.findByBarcode(barcode).filter(Product::isActive)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND,
                         "BARCODE_NOT_FOUND", "Không tìm thấy sản phẩm cho mã vạch này. Bạn có thể tìm thủ công."));
         return buildDetail(p, storeId);
@@ -37,7 +37,7 @@ public class ProductService {
 
     /** Tình trạng hàng của 1 sản phẩm tại tất cả cửa hàng; có toạ độ thì xếp theo gần nhất. */
     public List<StockInfo> availability(Long productId, Double lat, Double lng) {
-        if (!productRepo.existsById(productId)) throw ApiException.notFound("Sản phẩm");
+        findActive(productId);
         Map<Long, Integer> qtyByStore = inventoryRepo.findByProduct(productId).stream()
                 .collect(Collectors.toMap(i -> i.getStore().getId(), Inventory::getQuantity));
         List<StockInfo> list = storeRepo.findAll(Sort.by("id")).stream()
@@ -93,18 +93,22 @@ public class ProductService {
                 .toList();
         List<Product> variants = p.getVariantGroup() == null ? List.of()
                 : productRepo.findByVariantGroupAndActiveTrueOrderByVolumeMl(p.getVariantGroup());
-        List<Product> pairs = productRepo.findAllById(extras.pairIds(p.getId())).stream().limit(2).toList();
+        List<Product> pairs = productRepo.findAllById(extras.pairIds(p.getId())).stream().filter(Product::isActive).limit(2).toList();
 
         ProductCard card = toCards(List.of(p), storeId).get(0);
         List<String> benefits = p.getBenefits() != null
                 ? Arrays.stream(p.getBenefits().split("\n")).filter(s -> !s.isBlank()).toList()
                 : p.getConcerns().stream().map(c -> "Hỗ trợ: " + c.getName()).toList();
-        return new ProductDetail(card, p.getBarcode(), p.getDescription(), benefits,
+        return new ProductDetail(card, p.getBarcode(), p.getSourceUrl(), p.getDescription(), benefits,
                 p.getKeyIngredients(), extras.ingredients(p.getKeyIngredients()), p.getUsageGuide(),
                 p.getDefaultDoseMl(), p.getDefaultTimesPerDay(),
                 p.getOrigin(), p.getMadeIn(), p.getShelfLife(), p.getFeatures(),
                 toCards(variants, storeId), extras.promotions(p.getId()), toCards(pairs, storeId),
                 extras.ratingCounts(p.getId()), toCards(related, storeId));
+    }
+
+    public Product findActive(Long id) {
+        return productRepo.findById(id).filter(Product::isActive).orElseThrow(() -> ApiException.notFound("Sản phẩm"));
     }
 
     /** Map danh sách sản phẩm sang card, kèm đánh giá, quà tặng và tồn kho tại cửa hàng đang chọn (nếu có). */
