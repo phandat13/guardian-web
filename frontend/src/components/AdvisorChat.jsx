@@ -16,6 +16,16 @@ const PROVIDER_STATUS_TEXT = {
   tool_limit: 'Đã đạt giới hạn truy vấn AI; đang hiển thị dữ liệu tra được',
 }
 
+const HISTORY_TURNS = 12
+
+const STARTERS = [
+  'Da dầu mụn nên dùng sữa rửa mặt nào?',
+  'Kem chống nắng dưới 300k cho da nhạy cảm',
+  'Đang có ưu đãi gì hay?',
+  'Cửa hàng Guardian ở Quận 1',
+  'Nhận hàng tại cửa hàng thế nào?',
+]
+
 export default function AdvisorChat({ context, category }) {
   const { meta, storeId, store, quickAdd, setCompare, setStorePicker, toast } = useApp()
   const list = useMemo(() => questions(meta), [meta])
@@ -107,9 +117,13 @@ export default function AdvisorChat({ context, category }) {
     setDraft((d) => (d.some((x) => x.id === opt.id) ? d.filter((x) => x.id !== opt.id) : [...d, opt]))
   }
 
-  async function submitFree(e) {
+  function submitFree(e) {
     e.preventDefault()
-    const text = free.trim()
+    ask(free)
+  }
+
+  async function ask(raw) {
+    const text = raw.trim()
     if (busy || !text) return
     const question = { role: 'user', content: text }
     setFree('')
@@ -120,17 +134,19 @@ export default function AdvisorChat({ context, category }) {
         method: 'POST',
         body: { message: text, history, productId: (context || result?.items[0]?.product)?.id, storeId },
       })
-      const catalogContext = (reply.products || []).map((p) => `[catalog-id:${p.id}] ${p.brand} ${p.name} ${p.volumeLabel} [catalog-price:${p.price}]`).join('\n')
-      setHistory([...history, question, { role: 'assistant', content: (reply.answer + '\n' + catalogContext).slice(0, 4000) }].slice(-6))
+      const cards = (reply.products || []).slice(0, 4)
+      // Gửi kèm ID + giá của thẻ đã hiển thị để lượt sau AI hiểu "cái thứ hai", "loại rẻ hơn"…
+      const catalogContext = cards.map((p) => `[catalog-id:${p.id}] ${p.brand} ${p.name} ${p.volumeLabel} [catalog-price:${p.price}]`).join('\n')
+      setHistory([...history, question, { role: 'assistant', content: (reply.answer + '\n' + catalogContext).slice(0, 4000) }].slice(-HISTORY_TURNS))
       say(text, <>
-        <p className="ai-answer">{reply.answer}</p>
-        {(reply.products || []).slice(0, 6).map((p) => <div key={p.id}>
+        <RichText text={reply.answer} />
+        {cards.map((p) => <div key={p.id} className="ai-product">
           <Mini p={p} />
           <button type="button" className="btn orange small" disabled={p.stock?.available === false || (p.stock && p.stock.storeId !== storeId)} onClick={() => quickAdd(p)}>Thêm vào giỏ</button>
         </div>)}
-        {/chọn cửa hàng|tồn kho|còn hàng/i.test(reply.answer) && <button type="button" className="textbtn" onClick={() => setStorePicker({})}>Chọn cửa hàng để kiểm tra tồn kho</button>}
+        {!store && /chọn cửa hàng|tồn kho|còn hàng/i.test(reply.answer) && <button type="button" className="textbtn" onClick={() => setStorePicker({})}>Chọn cửa hàng để kiểm tra tồn kho</button>}
         {PROVIDER_STATUS_TEXT[reply.providerStatus] && <small>{PROVIDER_STATUS_TEXT[reply.providerStatus]}</small>}
-      </>)
+      </>, reply.suggestions || [])
     } catch (error) {
       setFree(text)
       toast(error.message)
@@ -141,7 +157,7 @@ export default function AdvisorChat({ context, category }) {
   }
 
   // ---------------- 5 tình huống ----------------
-  const say = (me, bot) => setThread((t) => [...t, { me, bot }])
+  const say = (me, bot, next = []) => setThread((t) => [...t, { me, bot, next }])
   const items = result?.items.slice(0, 3) || []
   const subject = context || items[0]?.product
 
@@ -214,7 +230,7 @@ export default function AdvisorChat({ context, category }) {
   return (
     <div className="chat">
       <div className="chat-body" ref={body} aria-live="polite">
-        <Bot>Hỏi mình về sản phẩm hoặc cách mua hàng. Bạn cũng có thể trả lời các câu hỏi gợi ý để tìm sản phẩm theo nhu cầu.</Bot>
+        <Bot>Chào bạn! Mình là trợ lý tư vấn của Guardian. Bạn cứ kể mình nghe tình trạng da, tóc hay món đang cần tìm – mình sẽ tra sản phẩm, giá, ưu đãi và cửa hàng còn hàng giúp bạn. Hoặc trả lời vài câu hỏi nhanh bên dưới nhé.</Bot>
         {context && (
           <Bot>Bạn đang xem <b>{context.name}</b>. Bạn có thể hỏi nhanh bên dưới, hoặc trả lời câu hỏi để mình đối chiếu kỹ hơn.</Bot>
         )}
@@ -272,7 +288,7 @@ export default function AdvisorChat({ context, category }) {
               )}
               {PROVIDER_STATUS_TEXT[result.aiExplanation?.providerStatus] && <small>{PROVIDER_STATUS_TEXT[result.aiExplanation.providerStatus]}</small>}
             </Bot>
-            {result.aiExplanation?.text && <Bot><p className="ai-answer">{result.aiExplanation.text}</p></Bot>}
+            {result.aiExplanation?.text && <Bot><RichText text={result.aiExplanation.text} /></Bot>}
             {items.map((r) => (
               <article className="reco" key={r.product.id}>
                 <Link to={'/products/' + r.product.id} className="thumb lg"><ProductArt p={r.product} /></Link>
@@ -300,6 +316,11 @@ export default function AdvisorChat({ context, category }) {
           <div key={i}>
             <div className="me"><span>{t.me}</span></div>
             <Bot>{t.bot}</Bot>
+            {i === thread.length - 1 && !busy && t.next?.length > 0 && (
+              <div className="opts follow-ups">
+                {t.next.map((q) => <button key={q} type="button" className="opt" onClick={() => ask(q)}>{q}</button>)}
+              </div>
+            )}
           </div>
         ))}
         {pendingQuestion && <div className="me"><span>{pendingQuestion}</span></div>}
@@ -311,16 +332,46 @@ export default function AdvisorChat({ context, category }) {
           {quick.map(([label, fn]) => <button key={label} className="opt" disabled={busy} onClick={fn}>{label}</button>)}
         </div>
       )}
+      {!subject && thread.length === 0 && !pendingQuestion && (
+        <div className="quick" aria-label="Câu hỏi gợi ý">
+          {STARTERS.map((q) => <button key={q} type="button" className="opt" disabled={busy} onClick={() => ask(q)}>{q}</button>)}
+        </div>
+      )}
 
       <form className="composer" onSubmit={submitFree}>
         <input value={free} maxLength={1000} aria-label="Nhập tin nhắn"
-          placeholder="Hỏi tự do về sản phẩm hoặc mua hàng…"
+          placeholder="Ví dụ: da dầu mụn nên dùng sữa rửa mặt nào?"
           onChange={(e) => setFree(e.target.value)} />
         <button aria-label="Gửi" disabled={busy || !free.trim()}><Icon name="send" /></button>
         <button type="button" aria-label="Làm lại từ đầu" disabled={busy} onClick={reset}><Icon name="refresh" /></button>
       </form>
     </div>
   )
+}
+
+/** Hiển thị câu trả lời AI: xuống dòng, gạch đầu dòng "- " và **chữ đậm** (không dùng HTML thô). */
+function RichText({ text }) {
+  const blocks = []
+  for (const line of (text || '').split('\n')) {
+    const item = line.match(/^\s*(?:[-•*]|\d+[.)])\s+(.*)$/)
+    const last = blocks[blocks.length - 1]
+    if (item) {
+      if (last?.type === 'ul') last.items.push(item[1])
+      else blocks.push({ type: 'ul', items: [item[1]] })
+    } else if (line.trim()) blocks.push({ type: 'p', text: line.trim() })
+  }
+  return (
+    <div className="ai-answer">
+      {blocks.map((b, i) => b.type === 'ul'
+        ? <ul key={i}>{b.items.map((x, j) => <li key={j}><Inline text={x} /></li>)}</ul>
+        : <p key={i}><Inline text={b.text} /></p>)}
+    </div>
+  )
+}
+
+function Inline({ text }) {
+  return text.split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
+    part.startsWith('**') && part.endsWith('**') && part.length > 4 ? <b key={i}>{part.slice(2, -2)}</b> : part)
 }
 
 function Bot({ children }) {

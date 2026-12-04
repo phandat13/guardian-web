@@ -786,3 +786,12 @@ table { border-collapse: collapse; width: 100%; }
 }
 
 .chat-title .chat-store { color: white; margin-inline-start: auto; padding: 6px; flex-shrink: 0; }
+
+/* Trợ lý AI: câu trả lời có định dạng, thẻ sản phẩm và câu hỏi gợi ý tiếp theo */
+.ai-answer p { margin: 4px 0; line-height: 1.5; }
+.ai-answer ul { padding-left: 18px; margin: 4px 0; }
+.ai-answer li { margin: 2px 0; line-height: 1.45; }
+.ai-product { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.ai-product .btn { align-self: flex-start; }
+.follow-ups { margin-top: 6px; }
+.follow-ups .opt { font-size: 12.5px; padding: 5px 11px; }

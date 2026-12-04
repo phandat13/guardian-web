@@ -65,6 +65,43 @@ class AdvisorToolsTest {
         verify(products).toCards(anyList(), isNull());
     }
 
+    @Test
+    void keywordSearchFallsBackToPartialMatchesInsteadOfNothing() throws Exception {
+        var niacinamide = product(1L, 250000, 10); niacinamide.setCategory(ProductCategory.SERUM);
+        niacinamide.setName("Serum Niacinamide 10%"); niacinamide.setKeyIngredients("Niacinamide, Zinc");
+        var other = product(2L, 150000, 500); other.setCategory(ProductCategory.SERUM); other.setName("Serum cấp ẩm HA");
+        when(repo.findByActiveTrue()).thenReturn(List.of(other, niacinamide));
+        when(products.toCards(anyList(), isNull())).thenAnswer(invocation -> {
+            List<Product> selected = invocation.getArgument(0);
+            assertEquals(List.of(1L), selected.stream().map(Product::getId).toList());
+            return List.of();
+        });
+        // "mờ thâm" is not in the data, but "niacinamide" is: return the partial match and flag it.
+        var result = tools.execute("searchProducts", json.readTree("{\"query\":\"niacinamide mo tham\"}"), null, Set.of());
+        @SuppressWarnings("unchecked") var data = (Map<String, Object>) result.data();
+        assertEquals(Boolean.TRUE, data.get("relaxedKeywords"));
+    }
+
+    @Test
+    void stockWithoutSelectedStoreListsBranchesThatHaveIt() throws Exception {
+        var a = new CatalogDtos.StockInfo(1L, "Bến Thành", "Q1", "HIGH", "Còn nhiều", true, "addr", "HCM", "Quận 1", null, 12);
+        var b = new CatalogDtos.StockInfo(2L, "Thảo Điền", "Q2", "OUT", "Hết hàng", false, "addr", "HCM", "Thủ Đức", null, 0);
+        when(products.availability(5L, null, null)).thenReturn(List.of(a, b));
+        var result = tools.execute("checkStock", json.readTree("{\"productId\":5}"), null, Set.of(5L));
+        @SuppressWarnings("unchecked") var data = (Map<String, Object>) result.data();
+        assertEquals(1L, data.get("storesInStock"));
+        assertEquals(1, ((List<?>) data.get("inStock")).size());
+    }
+
+    @Test
+    void toolDefinitionsAreUniqueAndIncludeConsultantTools() {
+        var names = AdvisorTools.definitions().stream()
+                .map(d -> (String) ((Map<?, ?>) d.get("function")).get("name")).toList();
+        assertEquals(names.size(), new HashSet<>(names).size());
+        assertTrue(names.containsAll(List.of("searchProducts", "adviseSkincare", "getProductDetails", "checkStock",
+                "getPromotions", "findStores", "getShoppingInfo", "trackOrder")));
+    }
+
     private Product product(long id, int price, int popularity) {
         var p = new Product(); p.setId(id); p.setCategory(ProductCategory.BODY); p.setName("Sữa tắm");
         p.setBrand("Demo"); p.setPrice(price); p.setPopularity(popularity); return p;

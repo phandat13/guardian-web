@@ -29,8 +29,8 @@ class AdvisorToolChatTest {
         var provider = RestClient.builder().baseUrl("http://localhost:9999").requestInterceptor((request, body, execution) -> {
             var payload = json.readTree(body);
             if (count.getAndIncrement() == 0) {
-                assertEquals(8, payload.path("tools").size());
-                assertTrue(payload.path("messages").get(0).path("content").asText().contains("storeId): 2"));
+                assertEquals(AdvisorTools.definitions().size(), payload.path("tools").size());
+                assertTrue(payload.path("messages").get(0).path("content").asText().contains("storeId=2"));
                 assertTrue(payload.path("messages").get(1).path("content").asText().contains("200k"));
                 return response(HttpStatus.OK, """
                         {"choices":[{"message":{"role":"assistant","content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"getStoreProducts","arguments":"{\\"maxPrice\\":200000}"}}]}}]}
@@ -60,6 +60,65 @@ class AdvisorToolChatTest {
         assertEquals("rate_limited", result.status());
         assertNull(result.reply());
         verifyNoInteractions(tools);
+    }
+
+    @Test
+    void showMarkerPicksCardsHidesControlLinesAndReturnsSuggestions() throws Exception {
+        var json = new ObjectMapper();
+        var tools = mock(AdvisorTools.class);
+        var a = mock(ProductCard.class); when(a.id()).thenReturn(7L);
+        var b = mock(ProductCard.class); when(b.id()).thenReturn(8L);
+        when(tools.execute(eq("searchProducts"), any(), isNull(), anySet()))
+                .thenReturn(new AdvisorTools.Result(Map.of("total", 2), List.of(a, b)));
+        var count = new AtomicInteger();
+        var provider = RestClient.builder().baseUrl("http://localhost:9999").requestInterceptor((request, body, execution) -> {
+            if (count.getAndIncrement() == 0) return response(HttpStatus.OK, """
+                    {"choices":[{"message":{"role":"assistant","content":null,"tool_calls":[{"id":"c1","type":"function","function":{"name":"searchProducts","arguments":"{\\"category\\":\\"SUNSCREEN\\",\\"skinType\\":\\"OILY\\"}"}}]}}]}
+                    """);
+            return response(HttpStatus.OK, """
+                    {"choices":[{"message":{"content":"Da dầu thì mình nghiêng về **B** vì kết cấu gel mỏng nhẹ.\\n[[show: 8, 999]]\\n[[next: Có loại rẻ hơn không? | Cửa hàng nào còn hàng?]]"}}]}
+                    """);
+        }).build();
+        var reply = new AdvisorToolChat(tools, json).run(provider, "m", true,
+                new Question("Kem chống nắng cho da dầu", null, null, List.of())).reply();
+        assertEquals(List.of(b), reply.products());               // 999 was never returned by a tool -> ignored
+        assertEquals(List.of("Có loại rẻ hơn không?", "Cửa hàng nào còn hàng?"), reply.suggestions());
+        assertFalse(reply.answer().contains("[["));
+        assertEquals("ai", reply.source());
+    }
+
+    @Test
+    void priceClaimWithoutLookupIsSentBackForGrounding() throws Exception {
+        var json = new ObjectMapper();
+        var tools = mock(AdvisorTools.class);
+        var count = new AtomicInteger();
+        var provider = RestClient.builder().baseUrl("http://localhost:9999").requestInterceptor((request, body, execution) -> {
+            if (count.getAndIncrement() == 0) return response(HttpStatus.OK, """
+                    {"choices":[{"message":{"content":"Bạn thử sữa rửa mặt X giá 189.000đ nhé."}}]}
+                    """);
+            var messages = json.readTree(body).path("messages");
+            assertTrue(messages.get(messages.size() - 1).path("content").asText().contains("Nhắc từ hệ thống"));
+            return response(HttpStatus.OK, """
+                    {"choices":[{"message":{"content":"Bạn cho mình biết da bạn thuộc loại nào nhé?"}}]}
+                    """);
+        }).build();
+        var reply = new AdvisorToolChat(tools, json).run(provider, "m", true,
+                new Question("Sữa rửa mặt nào tốt?", null, null, List.of())).reply();
+        assertEquals(2, count.get());
+        assertEquals("Bạn cho mình biết da bạn thuộc loại nào nhé?", reply.answer());
+        assertTrue(reply.products().isEmpty());
+    }
+
+    @Test
+    void smallTalkIsAnsweredByTheModelWithoutTools() {
+        var tools = mock(AdvisorTools.class);
+        var provider = RestClient.builder().baseUrl("http://localhost:9999").requestInterceptor((r, b, e) -> response(HttpStatus.OK, """
+                {"choices":[{"message":{"content":"Chào bạn! Hôm nay bạn muốn chăm sóc da, tóc hay tìm quà tặng?"}}]}
+                """)).build();
+        var outcome = new AdvisorToolChat(tools, new ObjectMapper()).run(provider, "m", false, new Question("hello", null, null, List.of()));
+        assertEquals("connected", outcome.status());
+        assertTrue(outcome.reply().answer().startsWith("Chào bạn"));
+        verify(tools, never()).execute(anyString(), any(), any(), anySet());
     }
 
     private static MockClientHttpResponse response(HttpStatus status, String json) {

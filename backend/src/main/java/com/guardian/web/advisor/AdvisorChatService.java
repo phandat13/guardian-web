@@ -35,8 +35,13 @@ import java.util.regex.Pattern;
 public class AdvisorChatService {
     public record Turn(@NotNull @jakarta.validation.constraints.Pattern(regexp = "user|assistant") String role, @NotBlank @Size(max = 4000) String content) {}
     public record Question(@NotBlank @Size(max = 1000) String message, Long productId, Long storeId,
-                           @Size(max = 6) List<@NotNull @Valid Turn> history) {}
-    public record Reply(String answer, String source, List<ProductCard> products, String providerStatus) {}
+                           @Size(max = 12) List<@NotNull @Valid Turn> history) {}
+    /** suggestions: các câu hỏi tiếp theo khách có thể bấm (chỉ có khi AI trả lời). */
+    public record Reply(String answer, String source, List<ProductCard> products, String providerStatus, List<String> suggestions) {
+        public Reply(String answer, String source, List<ProductCard> products, String providerStatus) {
+            this(answer, source, products, providerStatus, null);
+        }
+    }
     public record ProviderStatus(String provider, boolean configured) {}
     private record Completion(String text, String status) {}
 
@@ -112,26 +117,9 @@ public class AdvisorChatService {
 
     public Reply ask(Question question) {
         String text = TextUtils.fold(question.message()).replaceAll("[?!,.]+$", "");
-        if (GREETING.matcher(text).matches()) {
-            return immediate("Chào bạn! Bạn đang tìm nhóm sản phẩm nào hoặc cần mình giải đáp điều gì?", List.of());
-        }
-        if (text.matches(".*\\b(tra cuu don hang|kiem tra don hang)\\b.*")) {
-            return immediate("Vào mục Tra cứu đơn hàng, chọn Tra cứu bằng mã rồi nhập mã đơn và số điện thoại đã đặt.", List.of());
-        }
-        if (text.matches(".*\\b(nhan hang o cua hang|nhan hang tai cua hang|nhan tai cua hang)\\b.*")
-                && !SHOPPING_REQUEST.matcher(text).find()) {
-            return immediate("Bạn có thể chọn nhận tại cửa hàng khi đặt đơn. Hãy đến nhận sau khi đơn chuyển sang trạng thái Sẵn sàng nhận và có mã nhận hàng.", List.of());
-        }
 
-        // Recognized shopping requests are grounded BEFORE any provider can speculate.
-        if (toolChat != null) {
-            var storeReply = toolChat.storeLookup(question);
-            if (storeReply != null) return storeReply;
-            var grounded = toolChat.contextualFallback(question, null);
-            if (grounded != null) return grounded;
-        }
-
-        // The real application uses tool calling; old deterministic paths remain as fallback.
+        // 1. Có nhà cung cấp AI: agent tự hiểu câu hỏi, tự tra cứu bằng công cụ và trả lời như nhân viên tư vấn.
+        //    Các luật cố định bên dưới chỉ còn là phương án dự phòng khi AI lỗi, bận, hết hạn mức hoặc chưa cấu hình.
         String toolStatus = null;
         if (provider != null && toolChat != null) {
             if (capacity.tryAcquire()) {
@@ -144,10 +132,23 @@ public class AdvisorChatService {
                 }
             } else toolStatus = "busy";
         }
+        String fallbackStatus = provider == null ? (toolChat == null ? null : "not_configured") : toolStatus;
 
-        // Recover recognized shopping criteria even when the provider returns no tools, times out or is not configured.
+        // 2. Dự phòng theo luật (giữ nguyên hành vi cũ, đã có kiểm thử).
+        if (GREETING.matcher(text).matches()) {
+            return immediate("Chào bạn! Bạn đang tìm nhóm sản phẩm nào hoặc cần mình giải đáp điều gì?", List.of(), fallbackStatus);
+        }
+        if (text.matches(".*\\b(tra cuu don hang|kiem tra don hang)\\b.*")) {
+            return immediate("Vào mục Tra cứu đơn hàng, chọn Tra cứu bằng mã rồi nhập mã đơn và số điện thoại đã đặt.", List.of(), fallbackStatus);
+        }
+        if (text.matches(".*\\b(nhan hang o cua hang|nhan hang tai cua hang|nhan tai cua hang)\\b.*")
+                && !SHOPPING_REQUEST.matcher(text).find()) {
+            return immediate("Bạn có thể chọn nhận tại cửa hàng khi đặt đơn. Hãy đến nhận sau khi đơn chuyển sang trạng thái Sẵn sàng nhận và có mã nhận hàng.", List.of(), fallbackStatus);
+        }
         if (toolChat != null) {
-            var contextual = toolChat.contextualFallback(question, provider == null ? "not_configured" : "no_tool".equals(toolStatus) ? null : toolStatus);
+            var storeReply = toolChat.storeLookup(question);
+            if (storeReply != null) return withStatus(storeReply, fallbackStatus);
+            var contextual = toolChat.contextualFallback(question, fallbackStatus);
             if (contextual != null) return contextual;
         }
 
@@ -221,6 +222,15 @@ public class AdvisorChatService {
 
     private Reply immediate(String text, List<ProductCard> cards) {
         return new Reply(text, "catalog", cards, null);
+    }
+
+    private Reply immediate(String text, List<ProductCard> cards, String status) {
+        return new Reply(text, "catalog", cards, status);
+    }
+
+    private static Reply withStatus(Reply reply, String status) {
+        return reply.providerStatus() != null || status == null ? reply
+                : new Reply(reply.answer(), reply.source(), reply.products(), status, reply.suggestions());
     }
 
     public AiExplanation explain(RecommendResponse recommendation, Long storeId) {

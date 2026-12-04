@@ -99,7 +99,7 @@ guardian-web/
 | GET | `/api/orders/me` | đơn của thành viên |
 | POST | `/api/auth/otp/request` · `/api/auth/otp/verify` | OTP giả lập qua SMS / Zalo / email (trả `devCode`) |
 | POST | `/api/advisor/recommend` · `/api/advisor/compare` | trợ lý tư vấn |
-| POST | `/api/advisor/chat` | chat tự do, giữ ngữ cảnh gần đây và đối chiếu danh mục |
+| POST | `/api/advisor/chat` | trợ lý AI dạng agent: `{message, history≤12, productId?, storeId?}` → `{answer, products, suggestions, source, providerStatus}` |
 | POST | `/api/refill/estimate` | ước tính ngày mua lại |
 | GET/POST/PATCH/DELETE | `/api/refill/reminders[/{id}]` | lịch nhắc (cần đăng nhập) |
 
@@ -138,10 +138,13 @@ máy chủ Chat Completions khác, đặt `GUARDIAN_AI_API_KEY`, `GUARDIAN_AI_BA
 và `GUARDIAN_AI_MODEL` theo nhà cung cấp. Backend ưu tiên Gemini khi có
 `GEMINI_API_KEY`. Khóa được lưu ở backend và file `.env` được Git bỏ qua.
 
-Trợ lý tra danh mục trực tiếp khi khách hỏi mua sản phẩm và chỉ hiển thị tối đa
-3 món phù hợp với nhóm, thương hiệu hoặc nhu cầu đã nêu. Câu hỏi cần giải thích
-và nút **Giải thích lựa chọn** sử dụng nhà cung cấp AI đã cấu hình. Giao diện
-hiển thị thông báo khi thiếu khóa hoặc khi API gặp lỗi.
+Khi đã cấu hình khóa, trợ lý chạy như một **nhân viên tư vấn AI (agent)**: mô hình
+tự hiểu câu hỏi, tự gọi 11 công cụ chỉ đọc để tra sản phẩm, chi tiết/thành phần/đánh giá,
+tồn kho theo chi nhánh, cửa hàng, ưu đãi + voucher, tổng quan danh mục, chính sách
+mua hàng và trạng thái đơn, rồi trả lời tự nhiên kèm thẻ sản phẩm và câu hỏi gợi ý
+tiếp theo. Các luật cố định cũ chỉ còn là phương án dự phòng khi thiếu khóa hoặc API
+lỗi. Chi tiết thiết kế, giới hạn an toàn và kịch bản kiểm thử: [AI_CONSULTANT.md](AI_CONSULTANT.md).
+Giao diện hiển thị thông báo khi thiếu khóa hoặc khi API gặp lỗi.
 
 ## Demo mua hàng và mã
 
