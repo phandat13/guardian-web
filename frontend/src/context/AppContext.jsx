@@ -126,16 +126,16 @@ export function AppProvider({ children }) {
   /** Đổi cửa hàng đang chọn: lưu lại + cập nhật vào giỏ. */
   async function setStoreId(id) {
     if (!id) return clearStore()
+    if (cart) await setDelivery(cart.deliveryMode, id)
     setStoreIdState(id)
     localStorage.setItem(STORE_KEY, String(id))
-    if (cart) await setDelivery(cart.deliveryMode, id)
   }
 
   /** Bỏ chọn cửa hàng nhận: không lọc tồn kho theo cửa hàng nữa, giỏ quay về "chưa chọn". */
   async function clearStore() {
+    if (cart) await cartCall('/store', { method: 'DELETE' })
     setStoreIdState(null)
     localStorage.removeItem(STORE_KEY)
-    if (cart) await cartCall('/store', { method: 'DELETE' })
   }
 
   /** Mở hộp đăng nhập OTP; callback chạy sau khi đăng nhập thành công. */
