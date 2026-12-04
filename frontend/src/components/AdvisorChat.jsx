@@ -15,7 +15,7 @@ const PROVIDER_STATUS_TEXT = {
   busy: 'Trợ lý đang bận',
 }
 
-export default function AdvisorChat({ context, category, active = true }) {
+export default function AdvisorChat({ context, category }) {
   const { meta, storeId, store, quickAdd, setCompare, setStorePicker, toast } = useApp()
   const list = useMemo(() => questions(meta), [meta])
   const initial = () => {
@@ -34,25 +34,9 @@ export default function AdvisorChat({ context, category, active = true }) {
   const [busy, setBusy] = useState(false)
   const [history, setHistory] = useState([])
   const [free, setFree] = useState('')
-  const [provider, setProvider] = useState(null)
-  const [providerStatus, setProviderStatus] = useState(null)
   const body = useRef(null)
   const total = list.length
   const done = step >= total
-  const questionNumber = Math.min(step + 1, total)
-  const providerText = PROVIDER_STATUS_TEXT[providerStatus]
-    || (providerStatus === 'connected' ? `Đã kết nối ${provider?.provider || 'AI'}`
-      : provider?.configured ? `API ${provider.provider} đã cấu hình`
-      : provider ? PROVIDER_STATUS_TEXT.not_configured : null)
-
-  useEffect(() => {
-    if (!active) return
-    let alive = true
-    api('/api/advisor/status')
-      .then((data) => { if (alive) setProvider(data) })
-      .catch(() => {})
-    return () => { alive = false }
-  }, [active])
 
   useEffect(() => {
     const el = body.current
@@ -63,7 +47,7 @@ export default function AdvisorChat({ context, category, active = true }) {
     if (!refName || refName.length < 2) { setRefHits([]); return }
     let alive = true
     const t = setTimeout(() => api('/api/products/suggest' + qs({ q: refName }))
-      .then((r) => { if (alive) setRefHits(r.items) }).catch(() => { if (alive) setRefHits([]) }), 250)
+      .then((r) => { if (alive) setRefHits(r.items.slice(0, 3)) }).catch(() => { if (alive) setRefHits([]) }), 250)
     return () => { alive = false; clearTimeout(t) }
   }, [refName])
 
@@ -92,9 +76,8 @@ export default function AdvisorChat({ context, category, active = true }) {
   async function finish(a, ref) {
     setStep(total); setBusy(true)
     try {
-      const recommendation = await request(a, ref ? { excludeId: ref.id } : {}, true)
+      const recommendation = await request(a, ref ? { excludeId: ref.id } : {})
       setResult(recommendation)
-      if (recommendation.aiExplanation) setProviderStatus(recommendation.aiExplanation.providerStatus)
     } catch (e) { toast(e.message) } finally { setBusy(false) }
   }
 
@@ -136,12 +119,11 @@ export default function AdvisorChat({ context, category, active = true }) {
         method: 'POST',
         body: { message: text, history, productId: (context || result?.items[0]?.product)?.id, storeId },
       })
-      setProviderStatus(reply.providerStatus)
       setHistory([...history, question, { role: 'assistant', content: reply.answer.slice(0, 4000) }].slice(-6))
       say(text, <>
         <p className="ai-answer">{reply.answer}</p>
-        {reply.products.map((p) => <Mini key={p.id} p={p} />)}
-        <small>{reply.source === 'ai' ? `Phản hồi từ ${provider?.provider || 'AI'}` : 'Trả lời từ danh mục Guardian'}</small>
+        {reply.products.slice(0, 3).map((p) => <Mini key={p.id} p={p} />)}
+        {PROVIDER_STATUS_TEXT[reply.providerStatus] && <small>{PROVIDER_STATUS_TEXT[reply.providerStatus]}</small>}
       </>)
     } catch (error) {
       setFree(text)
@@ -154,7 +136,7 @@ export default function AdvisorChat({ context, category, active = true }) {
 
   // ---------------- 5 tình huống ----------------
   const say = (me, bot) => setThread((t) => [...t, { me, bot }])
-  const items = result?.items || []
+  const items = result?.items.slice(0, 3) || []
   const subject = context || items[0]?.product
 
   async function guard(fn) {
@@ -162,13 +144,17 @@ export default function AdvisorChat({ context, category, active = true }) {
     try { await fn() } catch (e) { toast(e.message) } finally { setBusy(false) }
   }
 
+  const explainChoices = () => guard(async () => {
+    setResult(await request(answers, reference ? { excludeId: reference.id } : {}, true))
+  })
+
   const askFit = () => guard(async () => {
     const d = await api('/api/products/' + subject.id + qs({ storeId }))
     say('Sản phẩm này có phù hợp với da tôi không?', <FitAnswer d={d} answers={answers} />)
   })
 
   const askCompare = () => guard(async () => {
-    let other = items.find((x) => x.product.id !== subject.id)?.product
+    let other = items.find((x) => x.product.id !== subject.id && x.product.category === subject.category)?.product
     if (!other) other = (await api('/api/products/' + subject.id)).related[0]
     if (!other) return say('Nên chọn A hay B?', <p>Chưa có sản phẩm cùng nhóm để so sánh.</p>)
     const c = await api('/api/advisor/compare', {
@@ -181,7 +167,7 @@ export default function AdvisorChat({ context, category, active = true }) {
   const askCheaper = () => guard(async () => {
     const r = await request(answers, { budget: subject.price - 1, minBudget: null, categories: [subject.category], excludeId: subject.id })
     say('Có sản phẩm tương tự nhưng rẻ hơn không?', r.items.length
-      ? <><p>Các lựa chọn cùng nhóm, rẻ hơn {money(subject.price)}:</p>{r.items.map((x) => <Mini key={x.product.id} p={x.product} />)}</>
+      ? <><p>Các lựa chọn cùng nhóm, rẻ hơn {money(subject.price)}:</p>{r.items.slice(0, 3).map((x) => <Mini key={x.product.id} p={x.product} />)}</>
       : <p>Chưa tìm thấy lựa chọn tương tự rẻ hơn {money(subject.price)} trong dữ liệu hiện có.</p>)
   })
 
@@ -200,7 +186,7 @@ export default function AdvisorChat({ context, category, active = true }) {
     const d = await api('/api/products/' + subject.id)
     const variants = d.variants.filter((p) => p.liquidVolume)
     const sameProduct = variants.length > 1
-    const rows = sameProduct ? variants : [subject, ...items.map((x) => x.product).filter((p) => p.id !== subject.id)]
+    const rows = sameProduct ? variants : [subject, ...items.map((x) => x.product).filter((p) => p.id !== subject.id && p.category === subject.category)]
     say('Nên mua dung tích nào để tiết kiệm hơn?', <SizeAnswer rows={rows.filter((p) => p.liquidVolume)}
       dose={Number(d.defaultDoseMl) * d.defaultTimesPerDay} sameProduct={sameProduct} />)
   })
@@ -221,13 +207,6 @@ export default function AdvisorChat({ context, category, active = true }) {
 
   return (
     <div className="chat">
-      <div className="advisor-progress">
-        <div className="advisor-progress-label">
-          <b aria-live="polite">{done ? (result ? 'Đã hoàn tất ' : '') : 'Câu '}{questionNumber} / {total}</b>
-          {providerText && <small role="status">{providerText}</small>}
-        </div>
-        <progress max={total} value={questionNumber} aria-label={`Tiến độ tư vấn: câu ${questionNumber} trên ${total}`} />
-      </div>
       <div className="chat-body" ref={body} aria-live="polite">
         <Bot>Hỏi mình về sản phẩm hoặc cách mua hàng. Bạn cũng có thể trả lời các câu hỏi gợi ý để tìm sản phẩm theo nhu cầu.</Bot>
         {context && (
@@ -282,12 +261,12 @@ export default function AdvisorChat({ context, category, active = true }) {
                 <><br /><button className="textbtn" onClick={relaxBudget}>Xem theo ngân sách linh hoạt</button></>
               )}
               {!store && <><br /><button className="textbtn" onClick={() => setStorePicker({})}>Chọn cửa hàng để xem tình trạng hàng</button></>}
+              {items.length > 0 && !result.aiExplanation?.text && (
+                <div><button className="textbtn" disabled={busy} onClick={explainChoices}>Giải thích lựa chọn</button></div>
+              )}
+              {PROVIDER_STATUS_TEXT[result.aiExplanation?.providerStatus] && <small>{PROVIDER_STATUS_TEXT[result.aiExplanation.providerStatus]}</small>}
             </Bot>
-            {result.aiExplanation?.text && (
-              <Bot><p className="ai-answer">{result.aiExplanation.text}</p>
-                <small>Giải thích từ {provider?.provider || 'AI'}</small>
-              </Bot>
-            )}
+            {result.aiExplanation?.text && <Bot><p className="ai-answer">{result.aiExplanation.text}</p></Bot>}
             {items.map((r) => (
               <article className="reco" key={r.product.id}>
                 <Link to={'/products/' + r.product.id} className="thumb lg"><ProductArt p={r.product} /></Link>
@@ -400,7 +379,7 @@ function CompareAnswer({ c }) {
 
 function SizeAnswer({ rows, dose, sameProduct }) {
   if (!rows.length) return <p>Chưa có dung tích theo ml để tính đơn giá và thời gian dùng.</p>
-  const sorted = [...rows].sort((a, b) => a.price / a.volumeMl - b.price / b.volumeMl)
+  const sorted = [...rows].sort((a, b) => a.price / a.volumeMl - b.price / b.volumeMl).slice(0, 3)
   return (
     <>
       <p>{sameProduct ? 'Các dung tích của cùng sản phẩm' : 'Các lựa chọn có dung tích theo ml'} (giả định dùng {dose} ml/ngày):</p>

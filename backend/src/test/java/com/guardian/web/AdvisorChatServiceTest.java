@@ -2,6 +2,7 @@ package com.guardian.web;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.guardian.web.advisor.AdvisorChatService;
+import com.guardian.web.advisor.AdvisorCatalogSearch;
 import com.guardian.web.advisor.AdvisorChatService.Question;
 import com.guardian.web.advisor.AdvisorChatService.Turn;
 import com.guardian.web.advisor.AdvisorDtos.RecommendResponse;
@@ -9,7 +10,7 @@ import com.guardian.web.advisor.AdvisorDtos.Recommendation;
 import com.guardian.web.catalog.CatalogDtos.ProductCard;
 import com.guardian.web.catalog.CatalogDtos.ProductDetail;
 import com.guardian.web.catalog.ProductService;
-import com.guardian.web.catalog.SmartSearchService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -26,7 +27,26 @@ import static org.mockito.Mockito.*;
 class AdvisorChatServiceTest {
     private static final String GEMINI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
     private final ProductService products = mock(ProductService.class);
-    private final SmartSearchService search = mock(SmartSearchService.class);
+    private final AdvisorCatalogSearch search = mock(AdvisorCatalogSearch.class);
+
+    @BeforeEach
+    void noCatalogMatchesByDefault() {
+        when(search.find(anyString(), nullable(Long.class))).thenReturn(new AdvisorCatalogSearch.Matches(false, List.of()));
+    }
+
+    @Test
+    void greetingAndProductSuggestionsDoNotWaitForModel() {
+        var service = gemini((request, body, execution) -> fail("These messages should not call the provider"));
+        var greeting = service.ask(new Question("Hello tôi cần tư vấn!", 99L, null, List.of()));
+        assertTrue(greeting.products().isEmpty());
+        verifyNoInteractions(products);
+
+        var product = mock(ProductCard.class);
+        when(search.find("Gợi ý sữa rửa mặt", 2L)).thenReturn(new AdvisorCatalogSearch.Matches(true, List.of(product)));
+        var suggestions = service.ask(new Question("Gợi ý sữa rửa mặt", 99L, 2L, List.of()));
+        assertEquals(List.of(product), suggestions.products());
+        verifyNoInteractions(products);
+    }
 
     @Test
     void geminiReceivesChatHistoryAtItsOwnEndpoint() {

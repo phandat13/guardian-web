@@ -23,8 +23,6 @@ import java.util.*;
 @Transactional(readOnly = true)
 public class AdvisorService {
 
-    private static final int MAX_RESULTS = 3;
-
     private final ProductRepository productRepo;
     private final ProductService productService;
     private final SkinTypeRepository skinTypeRepo;
@@ -68,6 +66,9 @@ public class AdvisorService {
                 .filter(p -> req.minBudget() == null || p.getPrice() >= req.minBudget())
                 .filter(p -> !p.getId().equals(req.excludeId()))
                 .filter(p -> unknownSkin || p.getSkinTypes().isEmpty() || p.hasSkinType(req.skinType()))
+                .filter(p -> p.getCategory().getDepartment() != Department.FACE
+                        || concerns.isEmpty() || concerns.keySet().stream().anyMatch(p::hasConcern))
+                .filter(p -> effects.isEmpty() || effects.stream().anyMatch(effect -> matchesEffect(p, effect)))
                 .toList();
 
         // 2. Lấy tồn kho tại cửa hàng đang chọn
@@ -100,9 +101,7 @@ public class AdvisorService {
                 cautions.add("Chưa có nhãn khớp mối quan tâm bạn chọn");
             }
             for (Effect e : effects) {
-                if (e.categories().contains(p.getCategory())
-                        || e.concerns().stream().anyMatch(p::hasConcern)
-                        || e.ingredients().stream().anyMatch(ingredients::contains)) {
+                if (matchesEffect(p, e)) {
                     score += 2;
                     reasons.add("Đúng nhu cầu: " + e.label().toLowerCase());
                 }
@@ -123,7 +122,7 @@ public class AdvisorService {
         }).sorted(Comparator.comparingInt(Recommendation::score).reversed()
                         .thenComparing(r -> r.product().rating(), Comparator.reverseOrder())
                         .thenComparingInt(r -> r.product().price()))
-                .limit(MAX_RESULTS)
+                .limit(AdvisorCatalogSearch.LIMIT)
                 .toList();
 
         String budget = req.minBudget() != null && req.budget() != null
@@ -139,6 +138,12 @@ public class AdvisorService {
         notes.add("Nếu bạn đang bị kích ứng nặng hoặc dị ứng, hãy hỏi dược sĩ tại cửa hàng.");
         if (ranked.isEmpty()) notes.add("Chưa có sản phẩm khớp. Thử tăng ngân sách hoặc bỏ bớt tiêu chí.");
         return new RecommendResponse(summary, ranked, notes);
+    }
+
+    private static boolean matchesEffect(Product product, Effect effect) {
+        return effect.categories().contains(product.getCategory())
+                || effect.concerns().stream().anyMatch(product::hasConcern)
+                || effect.ingredients().stream().anyMatch(TextUtils.fold(product.getKeyIngredients())::contains);
     }
 
     private static <T> List<T> orEmpty(List<T> list) {
