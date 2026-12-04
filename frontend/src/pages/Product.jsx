@@ -6,6 +6,7 @@ import Crumbs from '../components/Crumbs'
 import Icon from '../components/Icon'
 import { Price, Stars } from '../components/Price'
 import ProductArt, { photoOf } from '../components/ProductArt'
+import ProductIntroduction from '../components/ProductIntroduction'
 import { ProductGrid } from '../components/ProductCard'
 import StockBadge from '../components/StockBadge'
 import { useApp } from '../context/AppContext'
@@ -89,7 +90,6 @@ export default function Product() {
 
   const pickStore = () => setStorePicker({ product: p })
   const title = [p.brand, p.name, p.volumeLabel].filter(Boolean).join(' ')
-  const hasDescription = d.description && !d.description.startsWith('Sản phẩm được đối chiếu')
   const gallery = (
     <div className="gallery">
       <div className="main-art">
@@ -245,11 +245,7 @@ export default function Product() {
 
       <div className="pdp-detail">
         <div className="detail-main">
-          <section id="tab-intro" className="detail-intro">
-            <h2>{title}</h2>
-            {hasDescription ? <p>{d.description}</p> :
-              <p>Xem thông tin từ Guardian và hướng dẫn trên bao bì của phiên bản {p.volumeLabel || 'này'}.</p>}
-          </section>
+          <ProductIntroduction product={p} title={title} description={d.description} />
 
           <section id="tab-benefit">
             <div className="benefit-box">
