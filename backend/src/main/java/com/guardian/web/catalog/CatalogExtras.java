@@ -2,6 +2,7 @@ package com.guardian.web.catalog;
 
 import com.guardian.web.catalog.CatalogDtos.*;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
@@ -18,6 +19,14 @@ public class CatalogExtras {
 
     private final JdbcTemplate jdbc;
 
+    @Value("${app.demo-mode:false}")
+    private boolean demoMode;
+
+    private String reviewRatings() {
+        return demoMode ? "(SELECT product_id, rating FROM reviews UNION ALL SELECT product_id, rating FROM demo_product_reviews) ratings"
+                : "reviews";
+    }
+
     public record Rating(double average, long count) {
         public static final Rating NONE = new Rating(0, 0);
     }
@@ -25,7 +34,7 @@ public class CatalogExtras {
     /** Điểm đánh giá của mọi sản phẩm đã có đánh giá. */
     public Map<Long, Rating> ratings() {
         Map<Long, Rating> out = new HashMap<>();
-        jdbc.query("select product_id, avg(rating), count(*) from reviews group by product_id", rs -> {
+        jdbc.query("select product_id, avg(rating), count(*) from " + reviewRatings() + " group by product_id", rs -> {
             out.put(rs.getLong(1), new Rating(Math.round(rs.getDouble(2) * 10) / 10.0, rs.getLong(3)));
         });
         return out;
@@ -81,12 +90,19 @@ public class CatalogExtras {
     // ---------------- Đánh giá ----------------
 
     public List<ReviewDto> reviews(Long productId, Integer rating) {
-        String sql = "select r.id, r.rating, r.content, r.created_at, c.full_name, c.phone from reviews r "
-                + "join customers c on c.id = r.customer_id where r.product_id = ?"
-                + (rating == null ? "" : " and r.rating = ?") + " order by r.created_at desc limit 50";
+        String customerReviews = """
+                SELECT r.id, r.product_id, r.rating, r.content, r.created_at, c.full_name, c.phone, FALSE AS demo
+                FROM reviews r JOIN customers c ON c.id = r.customer_id
+                """;
+        String demoReviews = """
+                UNION ALL SELECT -id, product_id, rating, content, created_at, author, NULL, TRUE FROM demo_product_reviews
+                """;
+        String sql = "SELECT * FROM (" + customerReviews + (demoMode ? demoReviews : "") + ") visible WHERE product_id = ?"
+                + (rating == null ? "" : " AND rating = ?") + " ORDER BY demo, created_at DESC, id DESC LIMIT 50";
         Object[] args = rating == null ? new Object[]{productId} : new Object[]{productId, rating};
         return jdbc.query(sql, (rs, i) -> new ReviewDto(rs.getLong("id"), rs.getInt("rating"), rs.getString("content"),
-                author(rs.getString("full_name"), rs.getString("phone")), rs.getTimestamp("created_at").toLocalDateTime()), args);
+                author(rs.getString("full_name"), rs.getString("phone")), rs.getTimestamp("created_at").toLocalDateTime(),
+                rs.getBoolean("demo")), args);
     }
 
     /** Mỗi thành viên một đánh giá cho mỗi sản phẩm (gửi lại = sửa). */
@@ -101,7 +117,7 @@ public class CatalogExtras {
 
     public List<Long> ratingCounts(Long productId) {
         long[] counts = new long[5];
-        jdbc.query("select rating, count(*) from reviews where product_id = ? group by rating", rs -> {
+        jdbc.query("select rating, count(*) from " + reviewRatings() + " where product_id = ? group by rating", rs -> {
             int r = rs.getInt(1);
             if (r >= 1 && r <= 5) counts[r - 1] = rs.getLong(2);
         }, productId);

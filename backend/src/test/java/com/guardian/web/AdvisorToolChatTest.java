@@ -138,7 +138,7 @@ class AdvisorToolChatTest {
                     {"choices":[{"message":{"content":"Bạn muốn tìm loại mỹ phẩm nào?"}}]}
                     """);
         }).build();
-        var profile = new Profile(54, "DRY", List.of("TIGHT_DRY"), 97, 96, Instant.parse("2031-02-03T00:00:00Z"), false, true);
+        var profile = new Profile(54, "DRY", List.of("TIGHT_DRY"), 97, 96, Instant.parse("2031-02-03T00:00:00Z"), false, true, null);
         var question = new Question("Gợi ý theo hồ sơ da của tôi", null, null, List.of());
         assertEquals("connected", new AdvisorToolChat(tools, json).run(provider, "m", false, question, profile).status());
     }

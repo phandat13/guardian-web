@@ -28,6 +28,9 @@ export default function Product() {
   const [sticky, setSticky] = useState(false)
   const [activeTab, setActiveTab] = useState('intro')
   const buyRef = useRef(null)
+  const tabsRef = useRef(null)
+  const clickedTab = useRef(null)
+  const loadedId = d?.product.id
 
   useEffect(() => {
     let alive = true
@@ -39,13 +42,63 @@ export default function Product() {
   }, [id, storeId, customer, recordView])
 
   useEffect(() => { setQty(1) }, [id, storeId])
-  useEffect(() => { setView(0); setActiveTab('intro'); setSticky(false) }, [id])
+  useEffect(() => { clickedTab.current = null; setView(0); setActiveTab('intro'); setSticky(false) }, [id])
 
   useEffect(() => {
     const onScroll = () => setSticky(buyRef.current ? buyRef.current.getBoundingClientRect().bottom < 0 : false)
     window.addEventListener('scroll', onScroll, { passive: true })
     return () => window.removeEventListener('scroll', onScroll)
   }, [])
+
+  useEffect(() => {
+    const tabs = tabsRef.current
+    if (!tabs) return
+    const sections = TABS.map(([key]) => [key, document.getElementById('tab-' + key)])
+    const intro = sections[0][1]
+    let frame = 0
+
+    function update() {
+      frame = 0
+      if (clickedTab.current && Math.abs(window.scrollY - clickedTab.current.y) <= 12) return
+      clickedTab.current = null
+      const line = tabs.getBoundingClientRect().bottom + 22
+      let current = 'intro'
+      for (const [key, section] of sections) {
+        if (!section) continue
+        const bounds = section.getBoundingClientRect()
+        // Desktop information is alongside the article. On mobile it has its own scroll position.
+        if (key === 'specs' && bounds.left > intro.getBoundingClientRect().left + 16) continue
+        if (bounds.top <= line) current = key
+      }
+      setActiveTab(current)
+    }
+
+    function schedule() {
+      if (!frame) frame = requestAnimationFrame(update)
+    }
+    const observer = new ResizeObserver(schedule)
+    for (const [, section] of sections) if (section) observer.observe(section)
+    window.addEventListener('scroll', schedule, { passive: true })
+    window.addEventListener('resize', schedule)
+    schedule()
+    return () => {
+      window.removeEventListener('scroll', schedule)
+      window.removeEventListener('resize', schedule)
+      observer.disconnect()
+      cancelAnimationFrame(frame)
+    }
+  }, [loadedId])
+
+  useEffect(() => {
+    const tabs = tabsRef.current
+    const active = tabs?.querySelector('[aria-current="location"]')
+    if (!active) return
+    const rail = tabs.getBoundingClientRect()
+    const tab = active.getBoundingClientRect()
+    if (tab.left < rail.left || tab.right > rail.right) {
+      tabs.scrollBy({ left: tab.left - rail.left - (rail.width - tab.width) / 2 })
+    }
+  }, [activeTab, loadedId])
 
   if (error) return <div className="wrap empty"><h2>{error}</h2><Link to="/search" className="btn orange">Tìm sản phẩm khác</Link></div>
   if (!d || String(d.product.id) !== id) return <p className="loading">Đang tải…</p>
@@ -66,7 +119,8 @@ export default function Product() {
     if (!section) return
     if (section instanceof HTMLDetailsElement) section.open = true
     setActiveTab(key)
-    section.scrollIntoView({ block: 'start' })
+    section.scrollIntoView({ block: 'start', behavior: 'instant' })
+    clickedTab.current = { y: window.scrollY }
   }
 
   async function buy(buyNow) {
@@ -227,7 +281,7 @@ export default function Product() {
             <small>Chọn mã tại giỏ hàng hoặc bước thanh toán. Ưu đãi minh họa.</small>
           </details>
 
-          <button className="ask-ai" onClick={() => openAdvisor(p)}><Icon name="sparkle" /> Hỏi trợ lý AI: sản phẩm này có hợp da tôi không?</button>
+          <button className="ask-ai" onClick={() => openAdvisor(p, 'fit')}><Icon name="sparkle" /> Hỏi trợ lý AI: sản phẩm này có hợp da tôi không?</button>
         </div>
       </div>
 
@@ -236,7 +290,7 @@ export default function Product() {
           busy={adding} setBusy={setAdding} onPickStore={pickStore} />
       )}
 
-      <nav className="tabs sticky-tabs" aria-label="Thông tin sản phẩm">
+      <nav ref={tabsRef} className="tabs sticky-tabs" aria-label="Thông tin sản phẩm">
         {TABS.map(([key, label]) => <a key={key} href={'#tab-' + key} aria-current={activeTab === key ? 'location' : undefined}
           onClick={(event) => { event.preventDefault(); jump(key) }}>
           {label}{key === 'reviews' && p.ratingCount > 0 ? ` (${p.ratingCount})` : ''}
@@ -315,7 +369,7 @@ export default function Product() {
         </aside>
       </div>
 
-      <Reviews d={d} onChange={() => api('/api/products/' + id + qs({ storeId })).then(setD)} />
+      <Reviews key={p.id} d={d} onChange={() => api('/api/products/' + id + qs({ storeId })).then(setD)} />
 
       <ComboShelf department={dept?.slug} excludeId={p.id} />
 
@@ -434,7 +488,13 @@ function Reviews({ d, onChange }) {
   const [list, setList] = useState([])
   const [form, setForm] = useState({ rating: 5, content: '' })
 
-  useEffect(() => { api(`/api/products/${p.id}/reviews` + qs({ rating: filter })).then(setList).catch(() => setList([])) }, [p.id, filter])
+  useEffect(() => {
+    const controller = new AbortController()
+    api(`/api/products/${p.id}/reviews` + qs({ rating: filter }), { signal: controller.signal })
+      .then((reviews) => { if (!controller.signal.aborted) setList(reviews) })
+      .catch((error) => { if (error.name !== 'AbortError') setList([]) })
+    return () => controller.abort()
+  }, [p.id, filter])
 
   function submit(e) {
     e.preventDefault()
@@ -461,10 +521,11 @@ function Reviews({ d, onChange }) {
           ))}
         </div>
       </div>
+      {list.some((review) => review.demo) && <p className="tiny">Danh sách và điểm sao có dùng dữ liệu đánh giá mẫu.</p>}
       {list.length === 0 && <p className="muted">Chưa có đánh giá{filter ? ` ${filter} sao` : ''}.</p>}
       {list.map((r) => (
         <article key={r.id} className="review">
-          <b>{r.author}</b> <Stars value={r.rating} /> <small>{fmtDate(r.createdAt)}</small>
+          <b>{r.author}</b> <Stars value={r.rating} /> <small>{fmtDate(r.createdAt)}</small>{r.demo && <span className="review-demo">Đánh giá mẫu</span>}
           {r.content && <p>{r.content}</p>}
         </article>
       ))}

@@ -7,9 +7,9 @@ import com.guardian.web.auth.Customer;
 import com.guardian.web.skin.SkinProfileService.*;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.CacheControl;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -26,7 +26,6 @@ public class SkinProfileController {
 
     public record View(Profile profile, boolean demoAvailable, boolean scannerAvailable) {}
     public record Preference(@NotNull Instant measuredAt, @NotNull Boolean enabled) {}
-    public record Demo(@Positive long storeId) {}
 
     @GetMapping
     public ResponseEntity<View> get(@CurrentCustomer Customer customer) {
@@ -48,7 +47,14 @@ public class SkinProfileController {
 
     @PostMapping("/demo")
     public ResponseEntity<Profile> demo(@CurrentCustomer Customer customer, @Valid @RequestBody Demo demo) {
-        return privateResponse(profiles.demo(customer.getId(), demo.storeId()));
+        return privateResponse(profiles.demo(customer.getId(), demo));
+    }
+
+    @GetMapping("/photos/{index}")
+    public ResponseEntity<byte[]> photo(@CurrentCustomer Customer customer, @PathVariable int index,
+                                        @RequestParam Instant measuredAt) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.IMAGE_JPEG)
+                .header("X-Content-Type-Options", "nosniff").body(profiles.photo(customer.getId(), index, measuredAt));
     }
 
     @PatchMapping("/personalization")

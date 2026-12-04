@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
+import { qs } from '../api/client'
 import { useApp } from '../context/AppContext'
 import AdvisorChat from './AdvisorChat'
 import Icon from './Icon'
@@ -12,12 +13,13 @@ export default function AdvisorWidget() {
   const { meta, advisor, openAdvisor, closeAdvisor, customer, advisorProfileKey } = useApp()
   const { pathname } = useLocation()
   const nav = useNavigate()
+  const fullPath = '/advice' + qs({ product: advisor.product?.id, intent: advisor.intent })
   useEffect(() => {
     if (!advisor.open || !isNarrow()) return
     closeAdvisor()
-    nav('/advice' + (advisor.product ? '?product=' + advisor.product.id : ''))
+    nav(fullPath)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [advisor.open, advisor.product])
+  }, [advisor.open, fullPath])
   if (!meta || pathname === '/advice') return null
   return (
     <>
@@ -30,10 +32,10 @@ export default function AdvisorWidget() {
       <section className="ai-panel" hidden={!advisor.open} aria-label="Trợ lý AI Guardian">
         <header>
           <span><Icon name="sparkle" /> <b>Trợ lý AI Guardian</b></span>
-          <button aria-label="Mở toàn trang" onClick={() => { closeAdvisor(); nav('/advice') }}>⤢</button>
+          <button aria-label="Mở toàn trang" onClick={() => { closeAdvisor(); nav(fullPath) }}>⤢</button>
           <button aria-label="Đóng" onClick={closeAdvisor}><Icon name="x" /></button>
         </header>
-        <AdvisorChat key={JSON.stringify([customer?.id, advisorProfileKey, advisor.product?.id])} context={advisor.product} />
+        <AdvisorChat key={JSON.stringify([customer?.id, advisorProfileKey, advisor.product?.id, advisor.intent])} context={advisor.product} intent={advisor.intent} />
       </section>
     </>
   )

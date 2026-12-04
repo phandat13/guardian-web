@@ -109,7 +109,7 @@ guardian-web/
 - `app.demo-mode=true` mở `advance` / `shortage` cho mọi người để demo; bản thật cần trang quản trị và phân quyền nhân viên.
 - `app.shipping-fee=0` theo chương trình freeship; đổi lại nếu cần.
 - Ưu đãi quà tặng mẫu trong V4 chạy từ 25/11/2026 đến 27/12/2026; sau ngày này hãy sửa ngày trong bảng `promotions`.
-- Không seed sẵn đánh giá; sao chỉ xuất hiện khi có người đăng nhập và viết đánh giá.
+- Khi bật `GUARDIAN_DEMO_MODE`, một số trang sản phẩm hiển thị bình luận và điểm sao mẫu. Các bình luận này có nhãn **Đánh giá mẫu**. Người dùng đăng nhập vẫn có thể gửi đánh giá riêng.
 - Nút “Xem giao diện app” ở dải trên cùng mở web trong khung điện thoại 393px (iframe, dùng chung giỏ hàng và đăng nhập); trên màn hình hẹp có thanh điều hướng dưới đáy.
 - **Ảnh sản phẩm** lấy từ danh mục Guardian và lưu trong `frontend/public/images/catalog`. Mỗi trang chi tiết có liên kết đến ảnh và thông tin nguồn. Xem [nguồn ảnh](frontend/public/nguon-anh.html).
 - **Ảnh banner** dùng ảnh chụp Pexels và Unsplash. Xem [hướng dẫn thay ảnh](frontend/src/assets/banners/README.md).
@@ -172,5 +172,7 @@ Giao diện hiển thị thông báo khi thiếu khóa hoặc khi API gặp lỗ
 }
 ```
 
-- Khách có thể thử **Thử kết quả soi da mẫu** khi bật `GUARDIAN_DEMO_MODE`. Mỗi kết quả mới cần được khách bật cá nhân hóa. Trang chủ dùng loại da và mối quan tâm để lọc sản phẩm. Khi cấu hình nhà cung cấp AI, chatbot dùng hai trường này trong ngữ cảnh tư vấn. Khách có thể tắt cá nhân hóa hoặc xóa hồ sơ từ tài khoản.
+- Máy soi có thể gửi thêm đối tượng `report`. `scores` chứa bốn chỉ số tùy chọn `pores`, `elasticity`, `sensitivity`, `redness` theo thang 0–100. Mỗi mục trong `captures` có `region` (ví dụ `FACE`, `FOREHEAD`, `LEFT_CHEEK`, `NOSE`, `MOLE`, `SCALP`), `lighting` (`STANDARD`, `POLARIZED`, `UV`), `contact` (`CONTACT` hoặc `NON_CONTACT`) và `photoBase64` tùy chọn. Ảnh JPEG hoặc PNG tối đa 2400 × 2400 px và 1.400.000 ký tự Base64, mỗi lần soi tối đa 6 ảnh. `observations` nhận danh sách ghi nhận có `feature` (ví dụ `CLOSED_COMEDONES`, `PIGMENT_SPOTS`, `MOLE_FOLLOW_UP`), `region` và `note` tùy chọn.
+- Ảnh đã lưu tải qua `GET /api/skin-profile/photos/{index}?measuredAt=...` cho tài khoản sở hữu kết quả. Dùng vị trí trong `report.captures` bắt đầu từ 0 và giá trị `measuredAt` do API hồ sơ trả về.
+- Khi bật `GUARDIAN_DEMO_MODE`, mục **Cửa hàng mô phỏng** cho phép nhập chỉ số, thêm ghi nhận và chọn ảnh khuôn mặt trước khi lưu. Nếu bỏ trống ảnh trong lần tạo hồ sơ mẫu, giao diện dùng ảnh minh họa. Mỗi kết quả mới cần được khách bật cá nhân hóa. Trang chủ dùng loại da và mối quan tâm để lọc sản phẩm. Khi cấu hình nhà cung cấp AI, chatbot dùng hai trường này trong ngữ cảnh tư vấn. Khách có thể tắt cá nhân hóa hoặc xóa hồ sơ từ tài khoản.
 - Trang sản phẩm hiển thị **Thường mua cùng nhau** từ ba đơn đã hoàn tất có cùng cặp SKU trở lên. Khi chưa đủ dữ liệu, **Gợi ý mua kèm** lấy từ các cặp đã chọn hoặc từ bước chăm sóc bổ trợ. [Shopify](https://shopify.dev/docs/storefronts/themes/product-merchandising/recommendations/complementary-products), [Baymard](https://baymard.com/research-articles/product-page-suggestions)

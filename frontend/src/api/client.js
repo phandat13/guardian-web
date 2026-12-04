@@ -5,7 +5,7 @@ const TOKEN_KEY = 'gdn_token'
 export const getToken = () => localStorage.getItem(TOKEN_KEY)
 export const setToken = (t) => (t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY))
 
-export async function api(path, { method = 'GET', body } = {}) {
+export async function api(path, { method = 'GET', body, responseType, signal } = {}) {
   const headers = { 'Content-Type': 'application/json' }
   const token = getToken()
   if (token) headers.Authorization = 'Bearer ' + token
@@ -13,9 +13,11 @@ export async function api(path, { method = 'GET', body } = {}) {
   const res = await fetch(BASE + path, {
     method,
     headers,
+    signal,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   })
   if (res.status === 204) return null
+  if (res.ok && responseType === 'blob') return res.blob()
   const data = await res.json().catch(() => null)
   if (!res.ok) {
     const err = new Error(data?.message || 'Lỗi kết nối (' + res.status + ')')

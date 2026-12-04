@@ -41,7 +41,7 @@ export default function Advice() {
               onClick={() => setStorePicker({})}><Icon name="pin" size={22} /></button>
           </header>
           {!ready && <p className="loading">Đang tải sản phẩm…</p>}
-          {ready && <AdvisorChat key={JSON.stringify([customer?.id, advisorProfileKey, params.toString(), product?.id])} context={product} category={params.get('category')} />}
+          {ready && <AdvisorChat key={JSON.stringify([customer?.id, advisorProfileKey, params.toString(), product?.id])} context={product} category={params.get('category')} intent={params.get('intent')} />}
         </section>
         <aside>
           <div className="card">
