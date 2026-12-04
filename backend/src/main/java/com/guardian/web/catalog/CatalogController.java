@@ -93,8 +93,7 @@ public class CatalogController {
     /** Gợi ý khi đang gõ ở ô tìm kiếm: tối đa 5 sản phẩm + các bộ lọc hiểu được. */
     @GetMapping("/products/suggest")
     public SmartResult suggest(@RequestParam String q, @RequestParam(required = false) Long storeId) {
-        return smartSearch.search(new SmartSearchService.Params(q, null, null, null, null, null, null,
-                storeId, false, null, false, "relevance", true, 5, null, null, null, null, false, false, null));
+        return smartSearch.suggest(q, storeId, 5);
     }
 
     /** "Lựa chọn cho bạn" / "Gợi ý dành cho bạn". */

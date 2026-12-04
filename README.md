@@ -1,4 +1,4 @@
-# Guardian Web (Prototype) – Click & Collect · Trợ lý tư vấn · Routine · Nhắc mua lại
+# Guardian Web (Prototype) – Click & Collect · Trợ lý tư vấn · Nhắc mua lại
 
 Web mô phỏng đề xuất "Location – Website & App" của nhóm RMk Group 7 (Retail Marketing – Guardian).
 Giao diện phỏng theo bố cục guardian.com.vn và các mockup trong tài liệu đề xuất; đây **không phải website chính thức**.
@@ -51,17 +51,16 @@ guardian-web/
 │           ├── order/     đặt hàng, Click & Collect, trạng thái đơn, mã nhận
 │           ├── auth/      OTP giả lập, token, @CurrentCustomer
 │           ├── advisor/   trợ lý tư vấn rule-based + so sánh A/B
-│           ├── routine/   routine sáng/tối
 │           ├── refill/    ước tính & lịch nhắc mua lại (@Scheduled)
 │           ├── common/    lỗi, tiện ích
 │           └── config/    CORS, argument resolver
 └── frontend/
     ├── vite.config.js (proxy /api -> 8080), Dockerfile, nginx.conf
     └── src/
-        ├── api/client.js, context/AppContext.jsx, routineDraft.js
+        ├── api/client.js, context/AppContext.jsx
         ├── components/  Header, MegaMenu, Footer, ProductCard, StoreModal, AdvisorChat, ...
         └── pages/       Home, Listing, Brands, Product, Stores, Cart, Checkout,
-                         Order, Advice, Routine, Refill, Account
+                         Order, Advice, Refill, Account
 ```
 
 ## API chính
@@ -94,7 +93,7 @@ guardian-web/
 | GET | `/api/orders/me` | đơn của thành viên |
 | POST | `/api/auth/otp/request` · `/api/auth/otp/verify` | OTP giả lập qua SMS / Zalo / email (trả `devCode`) |
 | POST | `/api/advisor/recommend` · `/api/advisor/compare` | trợ lý tư vấn |
-| GET/PUT | `/api/routine` | routine sáng/tối |
+| POST | `/api/advisor/chat` | chat tự do, giữ ngữ cảnh gần đây và đối chiếu danh mục |
 | POST | `/api/refill/estimate` | ước tính ngày mua lại |
 | GET/POST/PATCH/DELETE | `/api/refill/reminders[/{id}]` | lịch nhắc (cần đăng nhập) |
 
@@ -111,3 +110,25 @@ guardian-web/
 - `V7__verified_guardian_catalog.sql` đưa 431 SKU đã đối chiếu vào 17 nhóm, tắt toàn bộ 230 SKU hư cấu từ V5 và những mục cũ chưa đối chiếu đúng phiên bản. Mục đã gỡ vẫn giữ ID cho lịch sử đơn hàng. Flyway tự nâng cấp từ V6, giữ các tệp migration cũ để bảo toàn checksum.
 - **Kịch bản demo** có thể bắt đầu với Cetaphil Gentle Skin Cleanser 125 ml, d’Alba First Spray Serum 100 ml hoặc Anessa Perfect UV 20/60 ml. Thử AI theo loại da, chọn các mức giá hoặc dùng nút “Xem theo ngân sách linh hoạt” khi một khoảng giá chưa có hàng. Thử lọc tồn kho và nhận hàng tại Bến Thành (tồn kho demo).
 - Muốn reset dữ liệu: `docker compose down -v` rồi chạy lại (Flyway nạp lại V1–V7).
+
+
+## Trò chuyện tự do
+
+Backend gọi API Chat Completions tương thích OpenAI. Đặt `GUARDIAN_AI_API_KEY`
+(hoặc `OPENAI_API_KEY`) trên backend. Có thể đổi `GUARDIAN_AI_BASE_URL`
+(mặc định `https://api.openai.com/v1`) và `GUARDIAN_AI_MODEL` (mặc định
+`gpt-4o-mini`). Docker Compose nhận cùng các biến này từ môi trường chạy.
+Nếu dùng máy chủ mô hình nội bộ tương thích OpenAI, đặt URL của máy chủ và
+tên mô hình tương ứng. Với máy chủ phát triển nội bộ không kiểm tra khóa,
+có thể đặt giá trị mẫu cho biến API key. Khi nhà cung cấp không có cấu hình
+hoặc không phản hồi, chat hiển thị câu trả lời từ danh mục.
+
+## Demo mua hàng và mã
+
+- Thanh toán online: chọn kênh, tiếp tục đến cổng mô phỏng, rồi dùng mã mẫu
+  `123456` để xác nhận. Bước thanh toán có nút thử giao dịch thất bại.
+- Tồn kho Click & Collect lấy từ cùng dữ liệu trên trang sản phẩm, giỏ và
+  thanh toán. Cửa hàng giữ hàng khi đơn được đặt thành công.
+- Có thể thử quét mã sản phẩm `8809563068753` hoặc mở mục **Mã QR sản phẩm**
+  trong **Thông số** để lấy mã theo SKU. Camera cần HTTPS hoặc localhost.
+- Thẻ Hội Cam hiển thị mã vạch Code 128 theo ID tài khoản của bản mẫu.

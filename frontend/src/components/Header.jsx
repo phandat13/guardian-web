@@ -32,7 +32,6 @@ function UserMenu({ name, onLogout }) {
           <Link role="menuitem" to="/account"><Icon name="user" size={16} /> Thông tin tài khoản</Link>
           <Link role="menuitem" to="/account/orders"><Icon name="box" size={16} /> Đơn hàng của tôi</Link>
           <Link role="menuitem" to="/voucher"><Icon name="ticket" size={16} /> Voucher của tôi</Link>
-          <Link role="menuitem" to="/routine"><Icon name="list" size={16} /> Routine của tôi</Link>
           <button role="menuitem" className="logout" onClick={() => { setOpen(false); onLogout() }}><Icon name="logout" size={16} /> Đăng xuất</button>
         </div>
       )}
@@ -75,7 +74,7 @@ export default function Header() {
           <div className="toprow">
             <SearchBox />
             {customer ? <UserMenu name={name} onLogout={logout} /> : (
-              <button className="head-pill" aria-label="Đăng nhập Hội Cam" onClick={() => requireLogin()}>
+              <button className="head-pill head-account" aria-label="Đăng nhập Hội Cam" onClick={() => requireLogin()}>
                 <Icon name="user" size={22} />
                 <span><small>Tài khoản</small>Hội Cam</span>
               </button>
@@ -94,6 +93,7 @@ export default function Header() {
           </span>
           <Link to="/stores"><Icon name="store" size={16} /> Hệ thống cửa hàng</Link>
           <Link to="/account/orders"><Icon name="box" size={16} /> Tra cứu đơn hàng</Link>
+          <Link to="/thong-bao"><Icon name="bell" size={16} /> Thông báo</Link>
           <Link to="/cam-nang"><Icon name="book" size={16} /> Cẩm nang mua sắm</Link>
         </nav>
       </div>
@@ -105,6 +105,7 @@ export default function Header() {
             <Icon name="menu" size={16} /> Danh Mục Sản Phẩm
           </button>
           <nav className="navlinks" aria-label="Danh mục">
+            <Link to="/search">Tất cả sản phẩm</Link>
             <Link to="/doc-quyen" onMouseEnter={() => setMenu(null)}>Độc Quyền Guardian</Link>
             {departments.map((d) => (
               <Link key={d.code} to={'/c/' + d.slug} className={location.pathname === '/c/' + d.slug ? 'on' : ''}

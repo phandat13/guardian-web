@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { NavLink, useLocation, useNavigate } from 'react-router-dom'
-import { useApp } from '../context/AppContext'
+import { NavLink, useLocation } from 'react-router-dom'
 import Icon from './Icon'
 
 /** Đang được hiển thị bên trong khung điện thoại (iframe) hay không. */
@@ -60,24 +59,22 @@ export function PhoneFrame({ onClose }) {
   )
 }
 
-/** Thanh điều hướng dưới đáy, chỉ hiện trên màn hình hẹp (giống app). */
+/** Thanh điều hướng dưới đáy, chỉ hiện trên màn hình hẹp. */
 export function AppNav() {
-  const { cart, customer, requireLogin } = useApp()
-  const nav = useNavigate()
   const item = (to, icon, label, end) => (
-    <NavLink to={to} end={end} className={({ isActive }) => (isActive ? 'on' : '')}>
+    <NavLink to={to} end={end} className={({ isActive }) => isActive ? 'on' : ''}>
       <Icon name={icon} size={22} /><span>{label}</span>
     </NavLink>
   )
   return (
-    <nav className="appnav" aria-label="Điều hướng app">
+    <nav className="appnav" aria-label="Điều hướng mobile">
       {item('/', 'store', 'Trang chủ', true)}
-      {item('/search', 'search', 'Tìm kiếm')}
-      {item('/routine', 'list', 'Routine')}
-      <NavLink to="/cart" className={({ isActive }) => (isActive ? 'on' : '')}>
-        <Icon name="bag" size={22} />{cart?.itemCount > 0 && <em>{cart.itemCount}</em>}<span>Giỏ hàng</span>
+      {item('/doc-quyen', 'tag', 'Độc quyền')}
+      <NavLink to="/account" end className={({ isActive }) => 'app-member' + (isActive ? ' on' : '')}>
+        <span className="app-member-disc"><Icon name="user" size={21} /></span><span>Hội Cam</span>
       </NavLink>
-      <button onClick={() => (customer ? nav('/account') : requireLogin())}><Icon name="user" size={22} /><span>{customer ? 'Tài khoản' : 'Đăng nhập'}</span></button>
+      {item('/danh-muc', 'list', 'Danh mục')}
+      {item('/thong-bao', 'bell', 'Thông báo')}
     </nav>
   )
 }

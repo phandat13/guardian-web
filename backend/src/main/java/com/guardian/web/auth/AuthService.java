@@ -69,7 +69,7 @@ public class AuthService {
     public LoginResult verifyOtp(OtpVerify req) {
         String target = target(req.phone(), req.email());
         boolean byEmail = target.contains("@");
-        OtpCode otp = otpRepo.findFirstByPhoneOrderByCreatedAtDesc(target)
+        OtpCode otp = otpRepo.findTopByPhoneOrderByCreatedAtDesc(target)
                 .orElseThrow(() -> ApiException.badRequest("OTP_NOT_FOUND", "Bạn chưa yêu cầu mã OTP"));
 
         if (otp.isConsumed()) throw ApiException.badRequest("OTP_USED", "Mã đã được dùng, vui lòng gửi lại mã mới");
@@ -85,9 +85,12 @@ public class AuthService {
             throw ApiException.badRequest("OTP_WRONG", "Mã chưa đúng. Còn " + left + " lần thử");
         }
 
-        otp.setConsumed(true);
         Customer customer = (byEmail ? customerRepo.findByEmail(target) : customerRepo.findByPhone(target)).orElseGet(() -> {
+            if (req.fullName() == null || req.fullName().isBlank()) {
+                throw ApiException.badRequest("NAME_REQUIRED", "Vui lòng nhập họ tên để tạo tài khoản Hội Cam");
+            }
             Customer c = new Customer();
+            c.setFullName(req.fullName().strip());
             if (byEmail) c.setEmail(target);
             else c.setPhone(target);
             c.setMember(true);
@@ -95,6 +98,7 @@ public class AuthService {
             return customerRepo.save(c);
         });
 
+        otp.setConsumed(true);
         AuthToken token = new AuthToken();
         token.setToken(UUID.randomUUID().toString().replace("-", "") + Long.toHexString(random.nextLong()));
         token.setCustomer(customer);
@@ -123,7 +127,9 @@ public class AuthService {
     @Transactional
     public CustomerDto updateName(Customer customer, String fullName) {
         Customer c = customerRepo.findById(customer.getId()).orElseThrow();
-        c.setFullName(fullName);
+        if (fullName == null || fullName.strip().length() > 100)
+            throw ApiException.badRequest("INVALID_NAME", "Họ tên dài tối đa 100 ký tự");
+        c.setFullName(fullName.strip());
         return AuthDtos.toDto(c);
     }
 

@@ -12,7 +12,7 @@ import java.util.List;
 public final class CartDtos {
     private CartDtos() {}
 
-    public record AddItem(@NotNull Long productId, @Min(1) @Max(20) Integer quantity) {}
+    public record AddItem(@NotNull Long productId, @Min(1) @Max(20) Integer quantity, DeliveryMode deliveryMode) {}
 
     public record UpdateQty(@NotNull @Min(0) @Max(20) Integer quantity) {}
 

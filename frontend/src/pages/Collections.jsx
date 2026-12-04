@@ -90,7 +90,7 @@ export const Awards = () => (
 export const Combo = () => (
   <CollectionPage query={{ collection: 'COMBO' }} title="Combo giá tốt" topLabel="Combo giảm sâu nhất" topSort="discount"
     topBadge={(p) => (p.discountPercent ? `-${p.discountPercent}%` : null)}
-    banner={<Banner photo="combo" tag="COMBO & BỘ QUÀ" title="Mua theo bộ, tiết kiệm hơn" text="Bộ quà tặng, set nhiều món và combo routine." theme="b" />} />
+    banner={<Banner photo="combo" tag="COMBO & BỘ QUÀ" title="Mua theo bộ, tiết kiệm hơn" text="Bộ quà tặng, set nhiều món và combo chăm sóc da." theme="b" />} />
 )
 
 export const NewArrivals = () => (
@@ -116,7 +116,7 @@ function MemberIntro() {
   const { customer, requireLogin, cart } = useApp()
   return (
     <Banner photo="member" tag="HỘI CAM" title={customer ? 'Bạn đang là thành viên Hội Cam' : 'Tham gia Hội Cam – miễn phí'}
-      text="Giá riêng cho thành viên ở các sản phẩm dưới đây, mã HOICAM33 giảm 33K cho đơn từ 299K, lưu routine và nhắc mua lại." theme="a">
+      text="Giá riêng cho thành viên ở các sản phẩm dưới đây, mã HOICAM33 giảm 33K cho đơn từ 299K, lưu lịch nhắc mua lại." theme="a">
       <div className="chiprow">
         {customer
           ? <>{cart?.memberSaving > 0 && <span className="chip">Giỏ hiện tiết kiệm {money(cart.memberSaving)}</span>}<Link to="/account" className="btn pill">Tài khoản của tôi</Link></>

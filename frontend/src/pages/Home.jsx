@@ -16,7 +16,7 @@ const SLIDES = [
 
 const QUICK = [
   ['sparkle', 'Guardian Awards', '/guardian-awards'], ['gift', 'Mua là có quà', '/qua-tang'], ['box', 'Combo giá tốt', '/combo'],
-  ['refresh', 'Routine của tôi', '/routine'], ['user', 'Hội Cam', '/hoi-cam'], ['bolt', 'Hàng mới về', '/hang-moi-ve'],
+  ['user', 'Hội Cam', '/hoi-cam'], ['bolt', 'Hàng mới về', '/hang-moi-ve'],
   ['tag', 'Độc quyền Guardian', '/doc-quyen'], ['bag', 'Du lịch gọn nhẹ', '/du-lich'],
   ['ticket', 'Cổng voucher', '/voucher'], ['truck', 'Tra cứu đơn hàng', '/account/orders'],
 ]

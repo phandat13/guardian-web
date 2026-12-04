@@ -8,13 +8,14 @@ import Vouchers from './pages/Vouchers'
 import Advice from './pages/Advice'
 import Brands from './pages/Brands'
 import Cart from './pages/Cart'
+import Categories from './pages/Categories'
+import Notifications from './pages/Notifications'
 import Checkout from './pages/Checkout'
 import Home from './pages/Home'
 import Listing from './pages/Listing'
 import Order from './pages/Order'
 import Product from './pages/Product'
 import Refill from './pages/Refill'
-import Routine from './pages/Routine'
 import Stores from './pages/Stores'
 
 export default function App() {
@@ -25,6 +26,8 @@ export default function App() {
       <Route element={<Layout />}>
         <Route path="/" element={<Home />} />
         <Route path="/c/:slug" element={<Listing />} />
+        <Route path="/danh-muc" element={<Categories />} />
+        <Route path="/thong-bao" element={<Notifications />} />
         <Route path="/search" element={<Listing />} />
         <Route path="/doc-quyen" element={<Exclusive />} />
         <Route path="/qua-tang" element={<Listing preset={{ gift: true }} />} />
@@ -35,7 +38,6 @@ export default function App() {
         <Route path="/cart" element={<Cart />} />
         <Route path="/orders/:code" element={<Order />} />
         <Route path="/advice" element={<Advice />} />
-        <Route path="/routine" element={<Routine />} />
         <Route path="/refill" element={<Refill />} />
         <Route path="/account" element={<Account />} />
         <Route path="/account/orders" element={<Orders />} />

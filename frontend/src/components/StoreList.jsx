@@ -21,13 +21,17 @@ export default function StoreList({ product, onPicked }) {
   const [district, setDistrict] = useState('')
   const [q, setQ] = useState('')
   const [pos, setPos] = useState(null)
+  const [selecting, setSelecting] = useState(false)
   const [stock, setStock] = useState({})
 
   useEffect(() => {
     if (!product) return
-    api(`/api/products/${product.id}/availability`).then((list) =>
-      setStock(Object.fromEntries(list.map((s) => [s.storeId, s]))))
-  }, [product])
+    let alive = true
+    api(`/api/products/${product.id}/availability`).then((list) => {
+      if (alive) setStock(Object.fromEntries(list.map((s) => [s.storeId, s])))
+    }).catch((e) => { if (alive) toast(e.message) })
+    return () => { alive = false }
+  }, [product?.id, toast])
 
   const stores = meta.stores
   const cities = [...new Set(stores.map((s) => s.city))]
@@ -48,11 +52,12 @@ export default function StoreList({ product, onPicked }) {
   }
 
   async function pick(s) {
+    setSelecting(true)
     try {
-      await setStoreId(s.id)
+      await setStoreId(s.id, product ? 'PICKUP' : undefined)
       toast('Đã chọn cửa hàng ' + s.name)
       onPicked?.(s)
-    } catch (e) { toast(e.message) }
+    } catch (e) { toast(e.message) } finally { setSelecting(false) }
   }
 
   return (
@@ -84,13 +89,14 @@ export default function StoreList({ product, onPicked }) {
               </div>
               <div className="store-act">
                 <StockBadge stock={s.stock} />
+                {s.stock && <small>{s.stock.quantity} sản phẩm</small>}
                 {s.id === storeId ? (
                   <>
                     <span className="picked"><Icon name="check" size={14} /> Đang chọn</span>
                     <button type="button" className="btn ghost small" onClick={() => unpick(s)}>Bỏ chọn</button>
                   </>
                 ) : (
-                  <button type="button" className="btn orange" disabled={out} onClick={() => pick(s)}>
+                  <button type="button" className="btn orange" disabled={out || selecting || (!!product && !s.stock)} onClick={() => pick(s)}>
                     {out ? 'Không có sẵn' : 'Chọn cửa hàng này'}
                   </button>
                 )}

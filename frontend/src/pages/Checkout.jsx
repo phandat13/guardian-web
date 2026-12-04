@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, locate, money, qs } from '../api/client'
+import { rememberOrder } from '../api/orderHistory'
 import Icon from '../components/Icon'
+import MockPayment from '../components/MockPayment'
 import { BootGate, Overlays } from '../components/Layout'
 import Logo from '../components/Logo'
 import OrderSummary from '../components/OrderSummary'
@@ -31,7 +33,7 @@ function BackToCart() {
 }
 
 function Form() {
-  const { cart, customer, requireLogin, setDelivery, setStoreId, clearStore, storeId, resetCart, toast } = useApp()
+  const { cart, customer, requireLogin, setDelivery, setStoreId, clearStore, storeId, refreshCart, toast } = useApp()
   const nav = useNavigate()
   const [step, setStep] = useState(1)
   const [info, setInfo] = useState({ recipientName: '', phone: '', email: '', address: '', pickupPersonName: '', pickupPersonPhone: '' })
@@ -41,6 +43,7 @@ function Form() {
   const [pos, setPos] = useState(null)
   const [errors, setErrors] = useState({})
   const [busy, setBusy] = useState(false)
+  const [quote, setQuote] = useState(null)
 
   useEffect(() => {
     if (!customer) return
@@ -64,7 +67,8 @@ function Form() {
   const method = pay.method && !(pickup && pay.method === 'COD') && !(!pickup && pay.method === 'PAY_AT_STORE')
     ? pay.method : pickup ? 'PAY_AT_STORE' : 'COD'
   // Cửa hàng chỉ tính là "đã chọn" khi khách tự chọn
-  const chosenStore = storeId && stores.find((s) => s.store.id === storeId)
+  const chosenStore = cart.store?.id === storeId && cart.store
+    ? { store: cart.store, canFulfill: cart.storeCanFulfill } : null
   const set = (k) => (e) => {
     setInfo({ ...info, [k]: e.target.value })
     setErrors(({ [k]: _fixed, ...rest }) => rest)
@@ -83,7 +87,7 @@ function Form() {
     return Object.keys(e).length === 0
   }
 
-  async function submit() {
+  async function submit(demoConfirmation) {
     if (!validate()) return setStep(1)
     setBusy(true)
     try {
@@ -92,16 +96,22 @@ function Form() {
         body: {
           cartId: cart.id, recipientName: info.recipientName, phone: info.phone, email: info.email,
           address: pickup ? null : info.address, paymentMethod: method,
+          paymentChannel: method === 'ONLINE_MOCK' ? pay.channel : undefined,
+          demoConfirmation, expectedTotal: quote,
           pickupPersonName: pickup && proxy ? info.pickupPersonName : null,
           pickupPersonPhone: pickup && proxy ? info.pickupPersonPhone : null,
         },
       })
-      localStorage.setItem('gdn_last_order', JSON.stringify({ code: order.code, phone: info.phone }))
-      await resetCart()
+      rememberOrder(order, info.phone, customer)
+      await refreshCart().catch(() => {})
       toast(pay.channel && method === 'ONLINE_MOCK' ? `Đã thanh toán mô phỏng qua ${channelLabel(pay.channel)}` : 'Đặt hàng thành công')
-      nav(`/orders/${order.code}?phone=${info.phone}`)
+      nav(`/orders/${order.code}` + qs({ phone: customer ? null : info.phone }), { replace: true })
     } catch (e) {
       if (e.fields) { setErrors(e.fields); setStep(1) }
+      if (e.code === 'PAYMENT_TOTAL_CHANGED' || e.code === 'OUT_OF_STOCK') {
+        await refreshCart().catch(() => {})
+        setStep(e.code === 'OUT_OF_STOCK' ? 1 : 2)
+      }
       toast(e.message)
     } finally { setBusy(false) }
   }
@@ -125,8 +135,9 @@ function Form() {
   return (
     <>
       <ol className="co-steps">
-        <li className={step === 1 ? 'on' : 'done'}><button onClick={() => setStep(1)}><span>1</span> Thông tin giao hàng</button></li>
-        <li className={step === 2 ? 'on' : ''}><button onClick={() => validate() && setStep(2)}><span>2</span> Thanh toán</button></li>
+        <li className={step === 1 ? 'on' : 'done'}><button disabled={busy} onClick={() => setStep(1)}><span>1</span> Nhận hàng</button></li>
+        <li className={step === 2 ? 'on' : step === 3 ? 'done' : ''}><button disabled={busy} onClick={() => validate() && setStep(2)}><span>2</span> Thanh toán</button></li>
+        {method === 'ONLINE_MOCK' && <li className={step === 3 ? 'on' : ''}><span>3</span> Xác nhận</li>}
       </ol>
 
       <div className="two-col">
@@ -183,12 +194,12 @@ function Form() {
               )}
 
               <h3>Thông tin người nhận</h3>
-              {field('recipientName', 'Họ tên *', { autoComplete: 'name' })}
+              {field('recipientName', 'Họ tên *', { autoComplete: 'name', maxLength: 100 })}
               <div className="field-row">
                 {field('phone', 'Số điện thoại *', { inputMode: 'numeric', maxLength: 10, autoComplete: 'tel' })}
-                {field('email', 'Email *', { type: 'email', autoComplete: 'email' })}
+                {field('email', 'Email *', { type: 'email', autoComplete: 'email', maxLength: 254 })}
               </div>
-              {!pickup && field('address', 'Địa chỉ giao hàng *', { autoComplete: 'street-address' })}
+              {!pickup && field('address', 'Địa chỉ giao hàng *', { autoComplete: 'street-address', maxLength: 255 })}
               {pickup && (
                 <>
                   <label className="opt-line"><input type="checkbox" checked={proxy} onChange={(e) => setProxy(e.target.checked)} /> Nhờ người khác nhận hộ (đọc mã nhận hàng tại quầy)</label>
@@ -202,12 +213,18 @@ function Form() {
               )}
               <button className="btn orange block big" onClick={() => validate() && setStep(2)}>Tiếp tục đến thanh toán</button>
             </div>
+          ) : step === 3 ? (
+            <MockPayment channel={pay.channel} total={quote} busy={busy} onConfirm={submit} onBack={() => setStep(2)} />
           ) : (
             <div className="card">
               <h3>Phương thức thanh toán</h3>
               <PaymentPicker mode={cart.deliveryMode} value={method} channel={pay.channel} total={money(cart.total)}
                 onChange={(m, channel) => setPay({ method: m, channel })} />
-              <button className="btn orange block big" disabled={busy} onClick={submit}>{busy ? 'Đang đặt hàng…' : 'Đặt hàng'}</button>
+              <button className="btn orange block big" disabled={busy} onClick={() => {
+                if (method !== 'ONLINE_MOCK') return submit()
+                if (validate()) { setQuote(cart.total); setStep(3) }
+                else setStep(1)
+              }}>{busy ? 'Đang đặt hàng…' : method === 'ONLINE_MOCK' ? 'Tiếp tục xác nhận' : 'Đặt hàng'}</button>
               <button className="textbtn" onClick={() => setStep(1)}>Quay lại thông tin giao hàng</button>
             </div>
           )}
@@ -221,7 +238,7 @@ function Form() {
                 <span className="thumb"><ProductArt p={l} /></span>
                 <div className="line-info">
                   <span>{l.brand} {l.name} {l.volumeLabel}</span>
-                  <small>SL: {l.quantity}</small>
+                  <small>SL: {l.quantity}{pickup && cart.store && ` · Tồn kho: ${l.availableAtStore}`}</small>
                   {l.gifts.map((g) => <small key={g} className="gift-line"><Icon name="gift" size={12} /> {g} (0đ)</small>)}
                 </div>
                 <b>{money(l.lineTotal)}</b>

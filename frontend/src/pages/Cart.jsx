@@ -1,5 +1,6 @@
 import { Link, useNavigate } from 'react-router-dom'
 import { money } from '../api/client'
+import ComboShelf from '../components/ComboShelf'
 import Crumbs from '../components/Crumbs'
 import Icon from '../components/Icon'
 import OrderSummary from '../components/OrderSummary'
@@ -44,14 +45,14 @@ export default function Cart() {
                   : <Link to={'/products/' + l.productId}>{l.brand} {l.name} {l.volumeLabel}</Link>}
                 <span><b className="price">{money(l.unitPrice)}</b>{l.originalPrice > l.unitPrice && <s>{money(l.originalPrice)}</s>}</span>
                 {l.gifts.map((g) => <small key={g} className="gift-line"><Icon name="gift" size={12} /> Tặng: {g}</small>)}
-                {cart.deliveryMode === 'PICKUP' && store && !l.enoughAtStore && (
-                  <small className="err">Guardian {store.name} chỉ còn {l.availableAtStore}</small>
+                {cart.deliveryMode === 'PICKUP' && store && (
+                  <small className={l.enoughAtStore ? 'muted' : 'err'}>Tồn kho tại {store.name} · {l.availableAtStore} sản phẩm</small>
                 )}
               </div>
               <div className="qty">
                 <button aria-label="Giảm số lượng" disabled={l.active === false} onClick={() => change(l.productId, l.quantity - 1)}>−</button>
                 <span>{l.quantity}</span>
-                <button aria-label="Tăng số lượng" disabled={l.active === false || l.quantity >= 20} onClick={() => change(l.productId, l.quantity + 1)}>+</button>
+                <button aria-label="Tăng số lượng" disabled={l.active === false || l.quantity >= 20 || (cart.deliveryMode === 'PICKUP' && store && l.quantity >= l.availableAtStore)} onClick={() => change(l.productId, l.quantity + 1)}>+</button>
               </div>
               <b className="line-total">{money(l.lineTotal)}</b>
               <button className="iconbtn" aria-label={'Xóa ' + l.name} onClick={() => change(l.productId, 0)}><Icon name="x" /></button>
@@ -72,6 +73,7 @@ export default function Cart() {
           </OrderSummary>
         </div>
       </div>
+      <ComboShelf />
     </div>
   )
 }

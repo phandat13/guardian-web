@@ -54,7 +54,12 @@ export function AppProvider({ children }) {
     const id = localStorage.getItem(CART_KEY)
     if (id) {
       try {
-        setCart(await api('/api/carts/' + id))
+        const existing = await api('/api/carts/' + id)
+        const sid = existing.store?.id || null
+        setStoreIdState(sid)
+        if (sid) localStorage.setItem(STORE_KEY, String(sid))
+        else localStorage.removeItem(STORE_KEY)
+        setCart(existing)
         return
       } catch {
         /* giỏ cũ không còn -> tạo mới */
@@ -84,7 +89,7 @@ export function AppProvider({ children }) {
   )
 
   const refreshCart = () => cartCall('')
-  const addToCart = (productId, quantity = 1) => cartCall('/items', { method: 'POST', body: { productId, quantity } })
+  const addToCart = (productId, quantity = 1, deliveryMode) => cartCall('/items', { method: 'POST', body: { productId, quantity, deliveryMode } })
   const updateQty = (productId, quantity) => cartCall(`/items/${productId}`, { method: 'PATCH', body: { quantity } })
   const setDelivery = (mode, sid = storeId) => cartCall('/delivery', { method: 'PUT', body: { mode, storeId: sid } })
   const applyVoucher = (code) => cartCall('/voucher', { method: 'PUT', body: { code } })
@@ -103,12 +108,6 @@ export function AppProvider({ children }) {
     }
   }
 
-  /** Giỏ đã đặt hàng xong -> tạo giỏ mới. */
-  async function resetCart() {
-    localStorage.removeItem(CART_KEY)
-    await loadCart()
-  }
-
   const recordView = useCallback((id) => pushList('gdn_viewed', id), [])
   const recordSearch = useCallback((q) => q && pushList('gdn_q', q.trim(), 5), [])
 
@@ -124,9 +123,9 @@ export function AppProvider({ children }) {
   const closeAdvisor = () => setAdvisor((a) => ({ ...a, open: false }))
 
   /** Đổi cửa hàng đang chọn: lưu lại + cập nhật vào giỏ. */
-  async function setStoreId(id) {
+  async function setStoreId(id, mode = cart?.deliveryMode) {
     if (!id) return clearStore()
-    if (cart) await setDelivery(cart.deliveryMode, id)
+    if (cart) await setDelivery(mode, id)
     setStoreIdState(id)
     localStorage.setItem(STORE_KEY, String(id))
   }
@@ -149,7 +148,7 @@ export function AppProvider({ children }) {
     setToken(result.token)
     setCustomer(result.customer)
     setLoginOpen(false)
-    await refreshCart() // giỏ đã được gắn vào tài khoản -> có quyền dùng ưu đãi Hội Cam
+    if (cartId) await refreshCart().catch((error) => toast(error.message))
     toast('Đã đăng nhập Hội Cam')
     const cb = afterLogin.current
     afterLogin.current = null
@@ -188,7 +187,7 @@ export function AppProvider({ children }) {
   const value = {
     meta, bootError, cart, customer, storeId, store, toastMsg,
     loginOpen, setLoginOpen,
-    toast, refreshCart, addToCart, addMany, quickAdd, resetCart, recordView, recordSearch,
+    toast, refreshCart, addToCart, addMany, quickAdd, recordView, recordSearch,
     storePicker, setStorePicker, advisor, openAdvisor, closeAdvisor, compare, setCompare, wishlist, toggleWish, updateQty, setDelivery, applyVoucher, removeVoucher,
     setStoreId, clearStore, requireLogin, onLoggedIn, logout, setCustomer,
   }

@@ -1,5 +1,7 @@
 /** Bộ icon nét tự vẽ dùng chung toàn site. */
 const P = {
+  scan: 'M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4M8 9v6m3-6v6m3-6v6m2-6v6',
+  bell: 'M18 8a6 6 0 0 0-12 0v5l-2 3h16l-2-3V8m-8 11a2 2 0 0 0 4 0',
   search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm5 12 4.5 4.5',
   cart: 'M3 4h2l2.2 11h10.3L20 8H6.4M9 20h.01M17 20h.01',
   bag: 'M5 8h14l-1 12H6L5 8Zm4 0V6a3 3 0 0 1 6 0v2',

@@ -4,7 +4,6 @@ import { useApp } from '../context/AppContext'
 
 const BENEFITS = [
   ['%', 'Giá & voucher thành viên', 'Áp mã Hội Cam ngay trên web, không cần tải app'],
-  ['✓', 'Lưu routine sáng / tối', 'Xem lại trên mọi thiết bị'],
   ['⏰', 'Nhắc mua lại đúng lúc', 'Theo dung tích và nhịp dùng của bạn'],
   ['▣', 'Theo dõi đơn hàng', 'Mã nhận hàng và trạng thái ở một chỗ'],
 ]
@@ -20,6 +19,8 @@ export default function LoginModal() {
   const [phone, setPhone] = useState('')
   const [email, setEmail] = useState('')
   const [digits, setDigits] = useState(['', '', '', '', '', ''])
+  const [name, setName] = useState('')
+  const [needsName, setNeedsName] = useState(false)
   const [sent, setSent] = useState(null)
   const [left, setLeft] = useState(0)
   const [error, setError] = useState(null)
@@ -33,7 +34,7 @@ export default function LoginModal() {
   }, [left])
 
   useEffect(() => {
-    if (!loginOpen) { setSent(null); setDigits(['', '', '', '', '', '']); setError(null) }
+    if (!loginOpen) { setName(''); setNeedsName(false); setSent(null); setDigits(['', '', '', '', '', '']); setError(null) }
   }, [loginOpen])
 
   useEffect(() => { if (sent) setTimeout(() => boxes.current[0]?.focus(), 50) }, [sent])
@@ -49,7 +50,7 @@ export default function LoginModal() {
     setError(null); setBusy(true)
     try {
       const r = await api('/api/auth/otp/request', { method: 'POST', body: { ...contact, channel: method } })
-      setSent(r); setLeft(r.resendInSeconds); setDigits(['', '', '', '', '', ''])
+      setName(''); setNeedsName(false); setSent(r); setLeft(r.resendInSeconds); setDigits(['', '', '', '', '', ''])
     } catch (e) {
       setError(e.fields?.phone || e.fields?.email || e.message)
     } finally { setBusy(false) }
@@ -58,10 +59,15 @@ export default function LoginModal() {
   async function verify(c = code) {
     setError(null); setBusy(true)
     try {
-      const r = await api('/api/auth/otp/verify', { method: 'POST', body: { ...contact, code: c, cartId: cart?.id } })
+      const r = await api('/api/auth/otp/verify', { method: 'POST', body: { ...contact, code: c, cartId: cart?.id, fullName: name.trim() || undefined } })
       await onLoggedIn(r)
     } catch (e) {
-      setError(e.fields?.code || e.message)
+      if (e.code === 'NAME_REQUIRED') {
+        setNeedsName(true)
+        return
+      }
+      if (['OTP_USED', 'OTP_EXPIRED'].includes(e.code)) setNeedsName(false)
+      setError(e.fields?.fullName || e.fields?.code || e.message)
       setDigits(['', '', '', '', '', ''])
       boxes.current[0]?.focus()
     } finally { setBusy(false) }
@@ -128,7 +134,7 @@ export default function LoginModal() {
               <p className="small">Chúng tôi gửi mã 6 số qua {via} để xác thực (mô phỏng). Tài khoản mới được đăng ký thành viên Hội Cam.</p>
               <div className={'phonefield ' + (error ? 'bad' : '')}>
                 {byEmail ? (
-                  <input type="email" autoFocus value={email} placeholder="ban@vidu.com" aria-label="Email"
+                  <input type="email" autoFocus value={email} maxLength={254} placeholder="ban@vidu.com" aria-label="Email"
                     onChange={(e) => setEmail(e.target.value.trim())} />
                 ) : (
                   <>
@@ -143,23 +149,31 @@ export default function LoginModal() {
               <p className="tiny">Bằng việc tiếp tục, bạn đồng ý với điều khoản Hội Cam và chính sách bảo mật (bản mẫu).</p>
             </form>
           ) : (
-            <form onSubmit={(e) => { e.preventDefault(); if (code.length === 6) verify() }}>
+            <form onSubmit={(e) => { e.preventDefault(); if (!busy && code.length === 6 && (!needsName || name.trim())) verify() }}>
               <h3>Nhập mã xác thực</h3>
-              <p className="small">Mã đã gửi qua {via} tới <b>{masked}</b> · <button type="button" className="textbtn" onClick={() => { setSent(null); setError(null) }}>Đổi</button></p>
-              {sent.devCode && (
+              <p className="small">Mã đã gửi qua {via} tới <b>{masked}</b> · <button type="button" className="textbtn" onClick={() => { setNeedsName(false); setName(''); setSent(null); setError(null) }}>Đổi</button></p>
+              {needsName && <p className="note">Đã xác thực mã. Nhập họ tên để hoàn tất đăng ký Hội Cam.</p>}
+              {!needsName && sent.devCode && (
                 <div className="devcode">Chế độ giả lập – mã OTP của bạn: <b>{sent.devCode}</b>{' '}
                   <button type="button" className="textbtn" onClick={() => paste(sent.devCode)}>Điền tự động</button>
                 </div>
               )}
-              <div className="otp" onPaste={(e) => { e.preventDefault(); paste(e.clipboardData.getData('text')) }}>
+              {!needsName && <div className="otp" onPaste={(e) => { e.preventDefault(); paste(e.clipboardData.getData('text')) }}>
                 {digits.map((d, i) => (
                   <input key={i} ref={(el) => (boxes.current[i] = el)} inputMode="numeric" maxLength={1} value={d}
                     aria-label={`Số thứ ${i + 1}`} className={error ? 'bad' : d ? 'filled' : ''}
                     onChange={(e) => typeDigit(i, e.target.value)} onKeyDown={(e) => keyDown(i, e)} />
                 ))}
-              </div>
+              </div>}
+              {needsName && (
+                <label className="field">Họ và tên
+                  <input autoFocus required maxLength={100} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} />
+                </label>
+              )}
               {error && <p className="err">{error}</p>}
-              <button className="btn orange block" disabled={busy || code.length !== 6}>{busy ? 'Đang xác thực…' : 'Xác nhận'}</button>
+              <button className="btn orange block" disabled={busy || code.length !== 6 || (needsName && !name.trim())}>
+                {busy ? 'Đang xác thực…' : needsName ? 'Hoàn tất đăng ký' : 'Xác nhận'}
+              </button>
               <div className="resend">
                 {left > 0
                   ? <span>Gửi lại mã sau <b>{left}s</b></span>

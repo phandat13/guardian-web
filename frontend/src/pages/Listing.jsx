@@ -11,7 +11,7 @@ const SORTS = [
   ['popular', 'Phổ biến nhất'], ['relevance', 'Phù hợp nhất'], ['newest', 'Hàng mới về'], ['discount', 'Giảm giá nhiều'],
   ['price_asc', 'Giá thấp đến cao'], ['price_desc', 'Giá cao đến thấp'], ['price_per_ml', 'Giá / ml thấp nhất'],
 ]
-const MULTI = ['skin', 'concern', 'category', 'brand', 'volume', 'discount']
+const MULTI = ['skin', 'concern', 'category', 'brand', 'volume', 'discount', 'stockStore']
 const PAGE = 20
 const COLLECTION_NAME = { AWARDS: 'Guardian Awards', COMBO: 'Combo giá tốt', MEMBER: 'Giá Hội Cam', NEW: 'Hàng mới về', TRAVEL: 'Du lịch gọn nhẹ' }
 
@@ -33,6 +33,8 @@ export default function Listing({ preset }) {
   const minPrice = params.get('minPrice')
   const maxPrice = params.get('maxPrice')
   const minRating = params.get('minRating')
+  const concernMode = params.get('concernMode')
+  const showSkin = !slug || department?.code === 'FACE'
   const inStore = params.get('inStore') === '1' && !!storeId
   const sort = params.get('sort') || (q ? 'relevance' : 'popular')
   // Từ trang bộ sưu tập bấm "Xem thêm" một ngành hàng: giữ phạm vi bộ sưu tập
@@ -42,13 +44,14 @@ export default function Listing({ preset }) {
   const [featured, setFeatured] = useState(null)
 
   const query = qs({
-    q, ...sel, minPrice, maxPrice, minRating, sort, department: slug, storeId,
+    q, ...sel, skin: showSkin ? sel.skin : [], concern: showSkin ? sel.concern : [], concernMode, minPrice, maxPrice, minRating, sort, department: slug, storeId,
     inStockOnly: inStore, collection, gift: giftOnly || undefined, exclusive: exclusiveOnly || undefined, ...presetQuery,
   })
 
   useEffect(() => {
     let alive = true
-    setData(null); setError(null); setShown(PAGE)
+    setError(null); setShown(PAGE)
+    if (!drawer) setData(null)
     api('/api/products' + query).then((r) => alive && setData(r)).catch((e) => alive && setError(e.message))
     return () => { alive = false }
   }, [query])
@@ -75,14 +78,13 @@ export default function Listing({ preset }) {
 
   const title = slug ? department?.name : presetTitle ? presetTitle : preset?.exclusive ? 'Độc Quyền Guardian' : preset?.gift ? 'Mua Là Có Quà'
     : q ? `Kết quả cho “${q}”` : 'Tất cả sản phẩm'
-  if (slug && !department) return <div className="wrap empty"><h2>Không tìm thấy danh mục</h2></div>
 
   const f = data?.facets
   const nameOf = (list, code) => list?.find((x) => x.code === code)?.name || code
   const chips = [
-    ...MULTI.flatMap((k) => sel[k].map((code) => ({
+    ...MULTI.filter((k) => showSkin || !['skin', 'concern'].includes(k)).flatMap((k) => sel[k].map((code) => ({
       key: k + code,
-      label: k === 'skin' ? 'Da ' + nameOf(meta.skinTypes, code).toLowerCase() : k === 'concern' ? nameOf(meta.concerns, code)
+      label: k === 'stockStore' ? 'Còn hàng tại ' + (meta.stores.find((s) => String(s.id) === code)?.name || code) : k === 'skin' ? 'Da ' + nameOf(meta.skinTypes, code).toLowerCase() : k === 'concern' ? nameOf(meta.concerns, code)
         : k === 'category' ? nameOf(meta.categories, code) : k === 'volume' ? nameOf(f?.volumes, code) : k === 'discount' ? nameOf(f?.discounts, code) : code,
       clear: () => toggle(k, code),
     }))),
@@ -93,11 +95,21 @@ export default function Listing({ preset }) {
     ...(exclusiveOnly ? [{ key: 'excl', label: 'Độc quyền Guardian', clear: () => update({ exclusive: null }) }] : []),
     ...(inStore ? [{ key: 'stock', label: 'Còn hàng tại ' + store?.name, clear: () => update({ inStore: null }) }] : []),
   ]
-  const clearAll = () => setParams(q ? { q } : {}, { replace: true })
+  const clearAll = () => setParams(Object.fromEntries([...params].filter(([key]) => ['q', 'all'].includes(key))), { replace: true })
+  useEffect(() => {
+    if (!drawer) return
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    const close = (e) => { if (e.key === 'Escape') setDrawer(false) }
+    window.addEventListener('keydown', close)
+    return () => { document.body.style.overflow = prev; window.removeEventListener('keydown', close) }
+  }, [drawer])
 
   // Tab ngang theo nhóm sản phẩm của ngành hàng
   const tabs = department && department.categories.length > 1 ? department.categories : []
   const oneCategory = sel.category.length === 1 ? sel.category[0] : null
+  if (slug && !department) return <div className="wrap empty"><h2>Không tìm thấy danh mục</h2></div>
+
 
   return (
     <div className="wrap listing">
@@ -152,11 +164,11 @@ export default function Listing({ preset }) {
             <button className="iconbtn only-mobile" aria-label="Đóng bộ lọc" onClick={() => setDrawer(false)}><Icon name="x" /></button></div>
           {f && (
             <>
-              {!slug && <Group title="Danh mục" options={f.categories} onToggle={(c) => toggle('category', c)} />}
+              <Group title={slug ? "Nhóm sản phẩm" : "Danh mục sản phẩm"} options={f.categories} onToggle={(c) => toggle('category', c)} />
               <Group title="Thương hiệu" search options={f.brands} onToggle={(c) => toggle('brand', c)} />
               <PriceGroup lo={f.minPrice} hi={f.maxPrice} min={minPrice} max={maxPrice} onApply={(a, b) => update({ minPrice: a, maxPrice: b })} />
               <Section title="Đánh giá">
-                {[4, 3, 2].map((r) => (
+                {[5, 4, 3, 2, 1].map((r) => (
                   <label key={r} className="opt-line">
                     <input type="radio" name="rating" checked={minRating === String(r)} onChange={() => update({ minRating: r })} />
                     <span className="stars">{[1, 2, 3, 4, 5].map((i) => <Icon key={i} name="star" size={13} fill="currentColor" className={i <= r ? 'on' : ''} />)}</span> trở lên
@@ -164,9 +176,21 @@ export default function Listing({ preset }) {
                 ))}
               </Section>
               <Group title="Mức giảm giá" options={f.discounts} onToggle={(c) => toggle('discount', c)} />
-              <Group title="Mối quan tâm về da" options={f.concerns} onToggle={(c) => toggle('concern', c)} />
-              <Group title="Loại da" options={f.skinTypes} onToggle={(c) => toggle('skin', c)} />
+              {showSkin && <>
+                <Group title="Mối quan tâm về da" options={f.concerns} onToggle={(c) => toggle('concern', c)} />
+                {sel.concern.length > 1 && <label className="opt-line"><input type="checkbox" checked={concernMode === 'all'}
+                  onChange={(e) => update({ concernMode: e.target.checked ? 'all' : null })} /> Khớp tất cả mối quan tâm</label>}
+                <Group title="Loại da" options={f.skinTypes} onToggle={(c) => toggle('skin', c)} />
+              </>}
               <Group title="Dung tích" options={f.volumes} onToggle={(c) => toggle('volume', c)} />
+              {!preset?.gift && !preset?.exclusive && <Section title="Ưu đãi và bộ sản phẩm">
+                {!preset?.collection && <label className="opt-line"><input type="checkbox" checked={collection === 'COMBO'}
+                  onChange={(e) => update({ collection: e.target.checked ? 'COMBO' : null })} /> Combo & bộ sản phẩm</label>}
+                <label className="opt-line"><input type="checkbox" checked={giftOnly}
+                  onChange={(e) => update({ gift: e.target.checked ? 'true' : null })} /> Mua là có quà</label>
+                <label className="opt-line"><input type="checkbox" checked={exclusiveOnly}
+                  onChange={(e) => update({ exclusive: e.target.checked ? 'true' : null })} /> Độc quyền Guardian</label>
+              </Section>}
               <Section title="Tại cửa hàng">
                 {store ? (
                   <>
@@ -175,18 +199,23 @@ export default function Listing({ preset }) {
                   </>
                 ) : <button className="btn ghost block" onClick={() => setStorePicker({})}>Chọn cửa hàng để lọc hàng còn</button>}
               </Section>
+              <Group title="Còn hàng tại các cửa hàng" options={f.stores.map((s) => ({ ...s, code: String(s.id) }))}
+                onToggle={(id) => toggle('stockStore', id)} />
             </>
           )}
           {drawer && (
-            <button className="btn orange block only-mobile" onClick={() => setDrawer(false)}>
-              {data ? `Xem ${data.total} sản phẩm` : 'Xem kết quả'}
-            </button>
+            <div className="filters-actions only-mobile">
+              <button className="btn ghost" onClick={clearAll}>Đặt lại</button>
+              <button className="btn orange" onClick={() => setDrawer(false)}>
+                {data ? `Xem ${data.total} sản phẩm` : 'Xem kết quả'}
+              </button>
+            </div>
           )}
         </aside>
 
         <section className="results">
           <div className="results-head">
-            <b>Sản phẩm phù hợp</b>
+            <b>{data ? `${data.total} sản phẩm` : 'Sản phẩm phù hợp'}</b>
             <button className="btn ghost only-mobile" onClick={() => setDrawer(true)}><Icon name="filter" size={16} /> Lọc</button>
             <label>Xếp theo:{' '}
               <select value={sort} onChange={(e) => update({ sort: e.target.value })}>

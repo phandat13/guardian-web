@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, fmtDate, money, qs, readList } from '../api/client'
+import ComboShelf from '../components/ComboShelf'
 import Crumbs from '../components/Crumbs'
 import Icon from '../components/Icon'
 import { Price, Stars } from '../components/Price'
@@ -9,7 +10,7 @@ import { ProductGrid } from '../components/ProductCard'
 import StockBadge from '../components/StockBadge'
 import { useApp } from '../context/AppContext'
 
-const TABS = [['intro', 'Giới thiệu'], ['benefit', 'Công dụng'], ['ingredient', 'Thành phần'], ['usage', 'Hướng dẫn sử dụng'], ['reviews', 'Đánh giá']]
+const TABS = [['intro', 'Giới thiệu'], ['benefit', 'Công dụng'], ['ingredient', 'Thành phần'], ['usage', 'Hướng dẫn sử dụng'], ['specs', 'Thông số'], ['reviews', 'Đánh giá']]
 const shortDate = (iso) => iso.slice(8, 10) + '.' + iso.slice(5, 7)
 
 export default function Product() {
@@ -19,8 +20,10 @@ export default function Product() {
   const { meta, storeId, store, customer, recordView, quickAdd, setStorePicker, openAdvisor, toast } = app
   const [d, setD] = useState(null)
   const [error, setError] = useState(null)
+  const [loadedStore, setLoadedStore] = useState(undefined)
   const [qty, setQty] = useState(1)
   const [view, setView] = useState(0)
+  const [adding, setAdding] = useState(false)
   const [sticky, setSticky] = useState(false)
   const buyRef = useRef(null)
 
@@ -28,12 +31,12 @@ export default function Product() {
     let alive = true
     setError(null)
     api('/api/products/' + id + qs({ storeId }))
-      .then((r) => { if (alive) { setD(r); recordView(r.product.id) } })
+      .then((r) => { if (alive) { setD(r); setLoadedStore(storeId); recordView(r.product.id) } })
       .catch((e) => alive && setError(e.message))
     return () => { alive = false }
   }, [id, storeId, customer, recordView])
 
-  useEffect(() => { setQty(1); setView(0) }, [id])
+  useEffect(() => { setQty(1); setView(0) }, [id, storeId])
 
   useEffect(() => {
     const onScroll = () => setSticky(buyRef.current ? buyRef.current.getBoundingClientRect().bottom < 0 : false)
@@ -48,11 +51,21 @@ export default function Product() {
   const photos = [0, 1, 2].filter((v) => v === 0 || photoOf(p, v))
   const dept = meta.departments.find((x) => x.code === p.department)
   const wished = app.wishlist.includes(p.id)
-  const out = p.stock && !p.stock.available
+  const stock = loadedStore === storeId ? p.stock : null
+  const receiving = app.cart?.deliveryMode === 'PICKUP'
+  const alreadyInCart = app.cart?.items.find((item) => item.productId === p.id)?.quantity || 0
+  const limit = Math.max(0, Math.min(20, receiving && stock ? stock.quantity : 20) - alreadyInCart)
+  const loadingStock = !!storeId && loadedStore !== storeId
+  const out = receiving && stock?.quantity === 0
+  const buyDisabled = limit < qty || loadingStock || adding || !app.cart
   const jump = (key) => document.getElementById('tab-' + key)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 
-  async function buyNow() {
-    if (await quickAdd(p, qty)) nav('/checkout')
+  async function buy(buyNow) {
+    if (buyDisabled) return
+    setAdding(true)
+    try {
+      if (await quickAdd(p, qty) && buyNow) nav('/checkout')
+    } finally { setAdding(false) }
   }
   function compare() {
     const other = d.variants.find((v) => v.id !== p.id) || d.related[0]
@@ -70,9 +83,9 @@ export default function Product() {
 
   const qtyBox = (
     <div className="qty">
-      <button aria-label="Giảm số lượng" onClick={() => setQty(Math.max(1, qty - 1))}>−</button>
+      <button aria-label="Giảm số lượng" disabled={qty <= 1 || adding} onClick={() => setQty(Math.max(1, qty - 1))}>−</button>
       <span>{qty}</span>
-      <button aria-label="Tăng số lượng" onClick={() => setQty(Math.min(20, qty + 1))}>+</button>
+      <button aria-label="Tăng số lượng" disabled={qty >= limit || loadingStock || adding} onClick={() => setQty(Math.min(limit, qty + 1))}>+</button>
     </div>
   )
 
@@ -102,11 +115,11 @@ export default function Product() {
             </div>
           </div>
 
-          {d.boughtTogether.length > 0 && <BoughtTogether main={p} others={d.boughtTogether} />}
+          {d.boughtTogether.length > 0 && <BoughtTogether key={p.id} main={p} others={d.boughtTogether} />}
         </div>
 
         <div className="pdp-info">
-          <h1>{p.productType} {p.brand} {p.name} {p.volumeLabel}</h1>
+          <h1>{p.brand} {p.name} {p.volumeLabel}</h1>
           <div className="meta-line">
             <button className="textbtn" onClick={() => jump('reviews')}><Stars value={p.rating} count={p.ratingCount} /></button>
             <span>Thương hiệu <Link to={'/search' + qs({ brand: p.brand })}>{p.brand.toUpperCase()}</Link></span>
@@ -128,6 +141,12 @@ export default function Product() {
               {!customer && <button className="textbtn" onClick={() => app.requireLogin()}>Đăng nhập</button>}
             </div>
           )}
+
+          <dl className="product-facts">
+            <div><dt>Nhóm sản phẩm</dt><dd>{p.productType}</dd></div>
+            {p.volumeLabel && <div><dt>Quy cách</dt><dd>{p.volumeLabel}</dd></div>}
+            {!!p.skinTypes.length && <div><dt>Loại da</dt><dd>{p.skinTypes.map((s) => s.name).join(', ')}</dd></div>}
+          </dl>
 
           {d.variants.length > 1 && (
             <div className="variants">
@@ -171,18 +190,22 @@ export default function Product() {
           <div className="buy" ref={buyRef}>
             {qtyBox}
             <button className="btn green" onClick={pickStore}><Icon name="store" /> {store ? 'Đổi cửa hàng' : 'Chọn cửa hàng'}</button>
-            <button className="btn orange" disabled={out} onClick={() => quickAdd(p, qty)}><Icon name="cart" /> THÊM VÀO GIỎ</button>
-            <button className="btn red" disabled={out} onClick={buyNow}>MUA NGAY</button>
+            <button className="btn orange" disabled={buyDisabled} onClick={() => buy(false)}><Icon name="cart" /> THÊM VÀO GIỎ</button>
+            <button className="btn red" disabled={buyDisabled} onClick={() => buy(true)}>MUA NGAY</button>
           </div>
           <p className="store-status">
-            {store && p.stock ? (
-              <><StockBadge stock={p.stock} /> tại <b>Guardian {store.name}</b> · <button className="textbtn" onClick={pickStore}>Xem cửa hàng khác</button> · <button className="textbtn" onClick={() => app.clearStore()}>Bỏ chọn</button>
-                {out && <> · Bạn vẫn có thể đổi cửa hàng để nhận hoặc giao tận nơi.</>}</>
-            ) : <><Icon name="info" size={14} /> Chọn cửa hàng để kiểm tra còn hàng nhận tại quầy.</>}
+            {loadingStock ? 'Đang cập nhật tồn kho cửa hàng…' : store && stock ? (
+              <><StockBadge stock={stock} /> <b>{stock.quantity} sản phẩm</b> tại <b>Guardian {store.name}</b>
+                {alreadyInCart > 0 && <> · {alreadyInCart} trong giỏ</>}
+                {!receiving && <> · Giỏ đang chọn giao tận nơi</>}
+                {' · '}<button className="textbtn" onClick={pickStore}>Xem cửa hàng khác</button>
+                {' · '}<button className="textbtn" onClick={() => app.clearStore().catch((e) => toast(e.message))}>Bỏ chọn</button></>
+            ) : <><Icon name="info" size={14} /> Chọn cửa hàng để kiểm tra số lượng nhận tại quầy.</>}
           </p>
           {out && (
-            <button className="btn ghost block" onClick={async () => {
-              try { await app.addToCart(p.id, qty); await app.setDelivery('DELIVERY'); nav('/cart') } catch (e) { toast(e.message) }
+            <button className="btn ghost block" disabled={adding || !app.cart} onClick={async () => {
+              setAdding(true)
+              try { await app.addToCart(p.id, qty, 'DELIVERY'); nav('/cart') } catch (e) { toast(e.message) } finally { setAdding(false) }
             }}>Mua và giao tận nơi</button>
           )}
           <button className="ask-ai" onClick={() => openAdvisor(p)}><Icon name="sparkle" /> Hỏi trợ lý AI: sản phẩm này có hợp da tôi không?</button>
@@ -197,7 +220,8 @@ export default function Product() {
         <div>
           <section id="tab-intro">
             <h2>Giới thiệu</h2>
-            <p>{d.description || 'Chưa có mô tả.'}</p>
+            <p>{d.description?.startsWith('Sản phẩm được đối chiếu') ? p.name + ' của ' + p.brand + (p.volumeLabel ? ', quy cách ' + p.volumeLabel + '.' : '.') : d.description || p.name}</p>
+            {d.sourceUrl && <a className="textbtn" href={d.sourceUrl} target="_blank" rel="noreferrer">Thông tin sản phẩm tại Guardian</a>}
           </section>
 
           <section id="tab-benefit">
@@ -209,7 +233,6 @@ export default function Product() {
             <dl className="suit">
               <dt>Loại da</dt><dd>{p.skinTypes.length ? p.skinTypes.map((s) => <Link key={s.code} to={'/c/cham-soc-da-mat?skin=' + s.code} className="chip soft">Da {s.name.toLowerCase()}</Link>) : 'Chưa có dữ liệu'}</dd>
               <dt>Mối quan tâm</dt><dd>{p.concerns.length ? p.concerns.map((c) => <Link key={c.code} to={'/c/cham-soc-da-mat?concern=' + c.code} className="chip soft">{c.name}</Link>) : 'Chưa có dữ liệu'}</dd>
-              <dt>Đối tượng</dt><dd>{p.department === 'MOM_BABY' ? 'Trẻ em – theo hướng dẫn trên nhãn' : p.department === 'MEN' ? 'Nam giới' : 'Người lớn'}</dd>
             </dl>
           </section>
 
@@ -226,15 +249,17 @@ export default function Product() {
 
           <details id="tab-usage" className="acc" open>
             <summary>Hướng dẫn sử dụng</summary>
-            <p>{d.usageGuide}</p>
+            <p className="detail-copy">{d.usageGuide || 'Xem hướng dẫn trên bao bì sản phẩm.'}</p>
+            {d.storage && <p><b>Bảo quản</b> · {d.storage}</p>}
+            {d.cautions && <p><b>Lưu ý</b> · {d.cautions}</p>}
             {p.liquidVolume && p.category !== 'SUPPLEMENT' && (
               <p><Link to={'/refill?productId=' + p.id}>Ước tính ngày cần mua lại theo nhịp sử dụng của bạn</Link></p>
             )}
           </details>
         </div>
 
-        <aside>
-          <h3>Thông tin thêm</h3>
+        <aside id="tab-specs">
+          <h3>Thông số sản phẩm</h3>
           <table className="specs">
             <tbody>
               {[['Thương hiệu', p.brand], ['SKU', p.sku], ['Xuất xứ thương hiệu', d.origin], ['Nơi sản xuất', d.madeIn],
@@ -242,7 +267,7 @@ export default function Product() {
                 ['Mã vạch', d.barcode]].map(([k, v]) => <tr key={k}><th>{k}</th><td>{v || 'Đang cập nhật'}</td></tr>)}
             </tbody>
           </table>
-          {d.sourceUrl && <p><a className="textbtn" href={d.sourceUrl} target="_blank" rel="noreferrer">Nguồn thông tin và ảnh sản phẩm</a></p>}
+          <ProductQr key={p.sku} sku={p.sku} />
           <div className="assure">
             <p><Icon name="refresh" /> Đổi trả miễn phí 30 ngày</p>
             <p><Icon name="shield" /> Cam kết 100% chính hãng</p>
@@ -252,6 +277,8 @@ export default function Product() {
       </div>
 
       <Reviews d={d} onChange={() => api('/api/products/' + id + qs({ storeId })).then(setD)} />
+
+      <ComboShelf department={dept?.slug} excludeId={p.id} />
 
       {d.related.length > 0 && (
         <section className="block">
@@ -267,8 +294,8 @@ export default function Product() {
             <span className="thumb"><ProductArt p={p} /></span>
             <div className="buybar-name"><b>{p.brand} {p.name} {p.volumeLabel}</b><Price p={p} /></div>
             {qtyBox}
-            <button className="btn orange" disabled={out} onClick={() => quickAdd(p, qty)}>THÊM VÀO GIỎ</button>
-            <button className="btn red" disabled={out} onClick={buyNow}>MUA NGAY</button>
+            <button className="btn orange" disabled={buyDisabled} onClick={() => buy(false)}>THÊM VÀO GIỎ</button>
+            <button className="btn red" disabled={buyDisabled} onClick={() => buy(true)}>MUA NGAY</button>
           </div>
         </div>
       )}
@@ -276,23 +303,46 @@ export default function Product() {
   )
 }
 
+function ProductQr({ sku }) {
+  const [qr, setQr] = useState(null)
+  async function generate(e) {
+    if (!e.currentTarget.open || qr?.sku === sku) return
+    const { default: QRCode } = await import('qrcode')
+    const data = await QRCode.toDataURL(sku, { width: 145 })
+    setQr({ sku, data })
+  }
+
+  return (
+    <details className="status-events product-qr" onToggle={generate}>
+      <summary>Mã QR sản phẩm</summary>
+      {qr?.sku === sku && <img src={qr.data} width="145" height="145" alt={`Mã QR sản phẩm ${sku}`} />}
+      <small>Quét để tra cứu SKU {sku} trên Guardian Web.</small>
+    </details>
+  )
+}
+
 function BoughtTogether({ main, others }) {
-  const { addMany, toast } = useApp()
-  const all = [main, ...others.slice(0, 1)]
+  const { addMany, toast, customer, cart, storeId } = useApp()
+  const [busy, setBusy] = useState(false)
+  const all = [main, ...others].slice(0, 3)
   const [off, setOff] = useState([])
   const chosen = all.filter((x) => !off.includes(x.id))
-  const total = chosen.reduce((s, x) => s + x.price, 0)
+  const price = (x) => customer?.member ? Math.min(x.memberPrice ?? x.price, x.price) : x.price
+  const total = chosen.reduce((sum, x) => sum + price(x), 0)
+  const insufficient = cart?.deliveryMode === 'PICKUP' && !!storeId && chosen.some((x) =>
+    x.stock?.storeId !== storeId || x.stock.quantity <= (cart.items.find((i) => i.productId === x.id)?.quantity || 0))
 
   async function add() {
+    setBusy(true)
     try {
       await addMany(chosen.map((x) => x.id))
       toast(`Đã thêm ${chosen.length} sản phẩm vào giỏ`)
-    } catch (e) { toast(e.message) }
+    } catch (e) { toast(e.message) } finally { setBusy(false) }
   }
 
   return (
     <section className="together">
-      <h3>Thường mua cùng nhau</h3>
+      <h3>Combo mua cùng sản phẩm</h3>
       <div className="together-body">
         {all.map((x, i) => (
           <div key={x.id} className="together-item">
@@ -301,13 +351,14 @@ function BoughtTogether({ main, others }) {
               <input type="checkbox" checked={!off.includes(x.id)}
                 onChange={() => setOff((o) => (o.includes(x.id) ? o.filter((v) => v !== x.id) : [...o, x.id]))} />
               <span className="thumb lg"><ProductArt p={x} /></span>
-              <span><Link to={'/products/' + x.id}>{x.brand} {x.name} {x.volumeLabel}</Link><b className="price">{money(x.price)}</b></span>
+              <span><Link to={'/products/' + x.id}>{x.brand} {x.name} {x.volumeLabel}</Link><b className="price">{money(price(x))}</b></span>
             </label>
           </div>
         ))}
         <div className="together-total">
+          {insufficient && <p className="err">Cửa hàng chưa đủ hàng cho các món đã chọn.</p>}
           <p>Tổng {chosen.length} món: <b className="price">{money(total)}</b></p>
-          <button className="btn orange block" disabled={!chosen.length} onClick={add}><Icon name="cart" size={16} /> Thêm sản phẩm đã chọn vào giỏ</button>
+          <button className="btn orange block" disabled={!chosen.length || !cart || busy || insufficient} onClick={add}><Icon name="cart" size={16} /> Thêm sản phẩm đã chọn vào giỏ</button>
         </div>
       </div>
     </section>

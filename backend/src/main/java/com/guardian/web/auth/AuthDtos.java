@@ -3,6 +3,7 @@ package com.guardian.web.auth;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 
 public final class AuthDtos {
     private AuthDtos() {}
@@ -12,7 +13,7 @@ public final class AuthDtos {
     /** Gửi mã qua SĐT (SMS hoặc Zalo) hoặc qua email. Điền đúng một trong hai: phone / email. Tất cả đều GIẢ LẬP. */
     public record OtpRequest(
             @Pattern(regexp = PHONE_OR_EMPTY, message = "Số điện thoại gồm 10 số, bắt đầu bằng 0") String phone,
-            @Email(message = "Email chưa đúng định dạng") String email,
+            @Email(message = "Email chưa đúng định dạng") @Size(max = 254) String email,
             String channel) {}
 
     /** devCode chỉ có khi app.otp.dev-mode=true (giả lập). */
@@ -20,9 +21,9 @@ public final class AuthDtos {
 
     public record OtpVerify(
             @Pattern(regexp = PHONE_OR_EMPTY, message = "Số điện thoại không hợp lệ") String phone,
-            @Email(message = "Email chưa đúng định dạng") String email,
+            @Email(message = "Email chưa đúng định dạng") @Size(max = 254) String email,
             @NotBlank(message = "Vui lòng nhập mã OTP") @Pattern(regexp = "^\\d{6}$", message = "Mã OTP gồm 6 số") String code,
-            String cartId) {}
+            String cartId, @Size(max = 100) String fullName) {}
 
     public record CustomerDto(Long id, String phone, String email, String fullName, boolean member) {}
 

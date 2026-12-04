@@ -43,6 +43,9 @@ services:
     container_name: guardian-backend
     environment:
       DB_URL: jdbc:mysql://mysql:3306/guardian?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Ho_Chi_Minh
+      GUARDIAN_AI_API_KEY: ${GUARDIAN_AI_API_KEY:-${OPENAI_API_KEY:-}}
+      GUARDIAN_AI_BASE_URL: ${GUARDIAN_AI_BASE_URL:-https://api.openai.com/v1}
+      GUARDIAN_AI_MODEL: ${GUARDIAN_AI_MODEL:-gpt-4o-mini}
       DB_USER: guardian
       DB_PASSWORD: guardian123
       APP_CORS_ORIGINS: http://localhost:5173,http://localhost:8080

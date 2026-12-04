@@ -62,8 +62,8 @@ public class SmartSearchService {
                     .flatMap(l -> l.stream().sorted(Comparator.comparingInt(Product::getPopularity).reversed()).limit(3))
                     .map(Product::getId).collect(Collectors.toSet());
             case "COMBO" -> all.stream().filter(p -> {
-                        String t = TextUtils.fold(p.getName() + " " + p.getProductType() + " " + p.getVolumeLabel());
-                        return t.matches(".*\\b(bo|combo|set|mon)\\b.*") || t.matches(".*\\d+ x \\d+.*");
+                        String name = (p.getName() + " " + p.getVolumeLabel()).toLowerCase(Locale.ROOT);
+                        return name.matches("(?U).*\\b(combo|set|bộ|lốc)\\b.*") || name.matches(".*\\d+\\s*[x×]\\s*\\d+.*");
                     }).map(Product::getId).collect(Collectors.toSet());
             case "MEMBER" -> all.stream().filter(p -> p.getMemberPrice() != null && p.getMemberPrice() < p.getPrice())
                     .map(Product::getId).collect(Collectors.toSet());
@@ -85,6 +85,11 @@ public class SmartSearchService {
             "151-300", "151 – 300 ml/g", "301-", "Trên 300 ml/g");
     private static final Map<String, String> DISCOUNTS = ordered("lt10", "Giảm dưới 10%", "10-20", "Giảm 10% – 20%",
             "20-30", "Giảm 20% – 30%", "gt30", "Giảm trên 30%");
+
+    public SmartResult suggest(String query, Long storeId, int limit) {
+        return search(new Params(query, null, null, null, null, null, null,
+                storeId, false, null, false, "relevance", true, limit, null, null, null, null, false, false, null));
+    }
 
     public SmartResult search(Params in) {
         Map<String, String> skinNames = new LinkedHashMap<>();
