@@ -6,8 +6,12 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173,
+    allowedHosts: process.env.GUARDIAN_PREVIEW_HOST ? [process.env.GUARDIAN_PREVIEW_HOST] : [],
     proxy: {
-      '/api': 'http://localhost:8080',
+      '/api': {
+        target: process.env.GUARDIAN_API_PROXY || 'http://localhost:8080',
+        changeOrigin: true,
+      },
     },
   },
 })

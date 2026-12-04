@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { api, money, qs } from '../api/client'
 import Crumbs from '../components/Crumbs'
 import Icon from '../components/Icon'
@@ -19,7 +19,6 @@ const COLLECTION_NAME = { AWARDS: 'Guardian Awards', COMBO: 'Combo giá tốt', 
 export default function Listing({ preset }) {
   const { title: presetTitle, intro, ...presetQuery } = preset || {}
   const { slug } = useParams()
-  const { pathname } = useLocation()
   const { meta, storeId, store, setStorePicker, openAdvisor } = useApp()
   const [params, setParams] = useSearchParams()
   const [data, setData] = useState(null)
@@ -49,11 +48,10 @@ export default function Listing({ preset }) {
 
   useEffect(() => {
     let alive = true
-    setError(null); setShown(PAGE)
+    setData(null); setError(null); setShown(PAGE)
     api('/api/products' + query).then((r) => alive && setData(r)).catch((e) => alive && setError(e.message))
     return () => { alive = false }
   }, [query])
-  useEffect(() => { setData(null) }, [pathname])
 
   // "Nổi bật trong ngành hàng": 5 sản phẩm bán chạy nhất, chỉ hiện khi chưa lọc
   const plain = !!slug && [...params.keys()].length === 0
@@ -106,7 +104,7 @@ export default function Listing({ preset }) {
       <Crumbs items={[[title]]} />
       <div className="listing-head">
         <h1>{title} {data && <small>({data.total} sản phẩm)</small>}</h1>
-        {slug === 'cham-soc-da-mat' && (
+        {department && (
           <button className="btn ghost" onClick={() => openAdvisor()}><Icon name="sparkle" size={16} /> Hỏi AI Beauty Advisor</button>
         )}
       </div>
@@ -179,6 +177,11 @@ export default function Listing({ preset }) {
               </Section>
             </>
           )}
+          {drawer && (
+            <button className="btn orange block only-mobile" onClick={() => setDrawer(false)}>
+              {data ? `Xem ${data.total} sản phẩm` : 'Xem kết quả'}
+            </button>
+          )}
         </aside>
 
         <section className="results">
@@ -199,7 +202,9 @@ export default function Listing({ preset }) {
               {data.suggestions.map((s) => (
                 <p key={s.group}>{s.label} → {s.count} sản phẩm</p>
               ))}
-              <button className="btn orange" onClick={clearAll}>Xóa bộ lọc</button>{' '}
+              {chips.length > 0
+                ? <button className="btn orange" onClick={clearAll}>Xóa bộ lọc</button>
+                : <Link to="/search" className="btn orange">Xem tất cả sản phẩm</Link>}{' '}
               <Link to="/advice" className="btn ghost">Hỏi AI Beauty Advisor</Link>
             </div>
           )}

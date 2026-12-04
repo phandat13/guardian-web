@@ -107,11 +107,6 @@ export const Travel = () => (
     )} />
 )
 
-export const BuyOneGetOne = () => (
-  <CollectionPage query={{ gift: true }} title="Mua 1 tặng 1 & quà kèm" topLabel="Quà tặng hấp dẫn nhất" topBadge={() => 'CÓ QUÀ'}
-    banner={<Banner photo="gift" tag="MUA LÀ CÓ QUÀ" title="Quà tặng kèm khi mua" text="Quà áp dụng theo từng sản phẩm, số lượng có hạn. Xem chi tiết quà ở trang sản phẩm." theme="b" />} />
-)
-
 export const Exclusive = () => (
   <CollectionPage query={{ exclusive: true }} title="Độc Quyền Guardian" topLabel="Độc quyền nổi bật" topBadge={() => 'ĐỘC QUYỀN'}
     banner={<Banner photo="exclusive" tag="ĐỘC QUYỀN GUARDIAN" title="Chỉ có tại Guardian" text="Sản phẩm phân phối độc quyền và thương hiệu riêng Guardian (dữ liệu mẫu)." theme="c" />} />

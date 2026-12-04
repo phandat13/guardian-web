@@ -60,13 +60,17 @@ export function AppProvider({ children }) {
         /* giỏ cũ không còn -> tạo mới */
       }
     }
+    setCart(await createCart())
+  }
+
+  async function createCart() {
     const created = await api('/api/carts', { method: 'POST' })
     localStorage.setItem(CART_KEY, created.id)
     // đồng bộ cửa hàng đang chọn vào giỏ mới
     const chosen = Number(localStorage.getItem(STORE_KEY))
-    setCart(chosen
+    return chosen
       ? await api(`/api/carts/${created.id}/delivery`, { method: 'PUT', body: { mode: created.deliveryMode, storeId: chosen } })
-      : created)
+      : created
   }
 
   const cartId = cart?.id
@@ -159,22 +163,24 @@ export function AppProvider({ children }) {
       /* bỏ qua */
     }
     setToken(null)
-    setCustomer(null)
     // Giỏ cũ gắn với tài khoản (giá Hội Cam) -> chuyển các món sang giỏ khách mới, tính lại giá thường
     const items = cart?.items || []
     localStorage.removeItem(CART_KEY)
+    let guestCart = null
     try {
-      await loadCart()
-      const id = localStorage.getItem(CART_KEY)
-      let last = null
-      for (const it of items) {
-        last = await api(`/api/carts/${id}/items`, { method: 'POST', body: { productId: it.productId, quantity: it.quantity } })
+      guestCart = await createCart()
+      for (const item of items) {
+        guestCart = await api(`/api/carts/${guestCart.id}/items`, {
+          method: 'POST', body: { productId: item.productId, quantity: item.quantity },
+        })
       }
-      if (last) setCart(last)
-    } catch {
-      /* bỏ qua: giỏ mới vẫn dùng được */
+      toast('Đã đăng xuất')
+    } catch (e) {
+      toast('Đã đăng xuất. Có lỗi khi chuyển giỏ hàng: ' + e.message)
+    } finally {
+      setCart(guestCart)
+      setCustomer(null)
     }
-    toast('Đã đăng xuất')
   }
 
   const store = meta?.stores.find((s) => s.id === storeId)

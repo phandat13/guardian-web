@@ -11,7 +11,7 @@ const BY_NAME = Object.fromEntries(Object.entries(FILES).map(([path, url]) => [p
 
 export function photoOf(p, view = 0) {
   const suffix = view ? '-' + (view + 1) : ''
-  return BY_NAME[(p.sku || '') + suffix] || BY_NAME[String(p.id ?? p.productId) + suffix] || (view === 0 ? p.imageUrl : null)
+  return BY_NAME[(p.sku || '').toLowerCase() + suffix] || BY_NAME[String(p.id ?? p.productId) + suffix] || (view === 0 ? p.imageUrl : null)
 }
 const SHAPE = {
   CLEANSER: 'tube', MAKEUP_REMOVER: 'bottle', TONER: 'bottle', SERUM: 'dropper', MOISTURIZER: 'jar', SUNSCREEN: 'tube', MASK: 'jar',
