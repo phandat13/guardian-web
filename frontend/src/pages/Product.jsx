@@ -4,7 +4,7 @@ import { api, fmtDate, money, qs, readList } from '../api/client'
 import Crumbs from '../components/Crumbs'
 import Icon from '../components/Icon'
 import { Price, Stars } from '../components/Price'
-import ProductArt from '../components/ProductArt'
+import ProductArt, { photoOf } from '../components/ProductArt'
 import { ProductGrid } from '../components/ProductCard'
 import StockBadge from '../components/StockBadge'
 import { useApp } from '../context/AppContext'
@@ -45,6 +45,7 @@ export default function Product() {
   if (!d || String(d.product.id) !== id) return <p className="loading">Đang tải…</p>
 
   const p = d.product
+  const photos = [0, 1, 2].filter((v) => v === 0 || photoOf(p, v))
   const dept = meta.departments.find((x) => x.code === p.department)
   const wished = app.wishlist.includes(p.id)
   const out = p.stock && !p.stock.available
@@ -86,11 +87,14 @@ export default function Product() {
               <ProductArt p={p} view={view} />
               {d.promotions.length > 0 && <span className="promo-badge">QUÀ TẶNG · đến {shortDate(d.promotions[0].endsOn)}</span>}
             </div>
-            <div className="thumbs">
-              {[0, 1, 2].map((v) => (
-                <button key={v} className={view === v ? 'on' : ''} aria-label={'Ảnh ' + (v + 1)} onClick={() => setView(v)}><ProductArt p={p} view={v} /></button>
-              ))}
-            </div>
+            {photos.length > 1 && (
+              <div className="thumbs">
+                {photos.map((v, i) => (
+                  <button key={v} className={view === v ? 'on' : ''} aria-label={'Ảnh ' + (i + 1)}
+                    aria-pressed={view === v} onClick={() => setView(v)}><ProductArt p={p} view={v} /></button>
+                ))}
+              </div>
+            )}
             <div className="usp">
               <span><Icon name="truck" /> Freeship đơn từ 0đ</span>
               <span><Icon name="bolt" /> Giao siêu tốc 2H</span>

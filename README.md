@@ -106,7 +106,7 @@ guardian-web/
 - Ưu đãi quà tặng mẫu trong V4 chạy từ 25/11/2026 đến 27/12/2026; sau ngày này hãy sửa ngày trong bảng `promotions`.
 - Không seed sẵn đánh giá; sao chỉ xuất hiện khi có người đăng nhập và viết đánh giá.
 - Nút “Xem giao diện app” ở dải trên cùng mở web trong khung điện thoại 393px (iframe, dùng chung giỏ hàng và đăng nhập); trên màn hình hẹp có thanh điều hướng dưới đáy.
-- **Ảnh sản phẩm:** thả ảnh vào `frontend/src/assets/products/<SKU>.jpg` (ảnh phụ `<SKU>-2.jpg`, `<SKU>-3.jpg`) là tự hiện ở thẻ sản phẩm, trang chi tiết, giỏ hàng; chưa có ảnh thì dùng hình minh họa SVG. Chỉ dùng ảnh nhóm tự chụp hoặc có quyền sử dụng.
-- **Ảnh banner:** mặc định là ảnh stock miễn phí trên Unsplash (Unsplash License, tác giả ghi trong `frontend/src/data/photos.js`), tải trực tiếp từ images.unsplash.com; không có mạng thì banner dùng nền màu. Muốn thay ảnh riêng: thả file vào `frontend/src/assets/banners/<key>.jpg` (xem README trong thư mục đó).
+- **Ảnh sản phẩm** dùng tệp theo SKU trong `frontend/src/assets/products`, ví dụ `<SKU>.webp` và `<SKU>-2.webp` cho góc chụp thứ hai. Sản phẩm thiếu ảnh dùng ảnh chụp theo nhóm có nhãn “Ảnh minh họa”. Xem [nguồn ảnh và giấy phép](frontend/public/nguon-anh.html).
+- **Ảnh banner** dùng ảnh chụp Pexels và Unsplash. Xem [hướng dẫn thay ảnh](frontend/src/assets/banners/README.md).
 - `V5__mock_data_for_testing.sql` thêm 230 sản phẩm của **thương hiệu hư cấu** (id 200+) và 21 cửa hàng mẫu ở 12 tỉnh/thành (TTTM, mặt phố, kiosk sân bay, cửa hàng 24/7). Dữ liệu được sắp để mọi lựa chọn của AI Beauty Advisor (nhóm sản phẩm × 6 mức ngân sách × loại da, vấn đề da, hiệu quả) đều có ≥ 3 gợi ý. Bản chạy thật: xoá file này trước lần chạy Flyway đầu tiên. File sinh bằng `python backend/scripts/gen_v5_mock_data.py <đường dẫn V5>`; muốn đổi dữ liệu thì sửa script rồi sinh lại (chỉ trước khi DB đã chạy V5).
 - Muốn reset dữ liệu: `docker compose down -v` rồi chạy lại (Flyway nạp lại V1–V6).

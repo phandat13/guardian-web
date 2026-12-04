@@ -23,7 +23,7 @@ public final class CartDtos {
     public record AddBulk(@NotEmpty @Size(max = 10) List<@NotNull Long> productIds) {}
 
     /** unitPrice = giá thực tính (đã áp giá Hội Cam nếu là thành viên). listPrice = giá bán thường. */
-    public record CartLine(Long productId, String sku, String brand, String name, String volumeLabel, String imageUrl,
+    public record CartLine(Long productId, String sku, String brand, String name, String category, String volumeLabel, String imageUrl,
                            String tint, int unitPrice, int listPrice, Integer originalPrice, Integer memberPrice,
                            int quantity, int lineTotal, int availableAtStore, boolean enoughAtStore,
                            List<String> gifts) {}

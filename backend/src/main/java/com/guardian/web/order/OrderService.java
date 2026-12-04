@@ -373,7 +373,7 @@ public class OrderService {
                 o.getCreatedAt(),
                 o.getItems().stream().map(i -> new OrderLine(i.getProduct().getId(), i.getProductName(),
                         i.getProduct().getSku(), i.getVolumeMl(), i.getProduct().getVolumeLabel(), i.getProduct().getBrand(),
-                        i.getProduct().getImageUrl(), i.getProduct().getTint(),
+                        i.getProduct().getCategory().name(), i.getProduct().getImageUrl(), i.getProduct().getTint(),
                         i.getUnitPrice(), i.getQuantity(), i.getUnitPrice() * i.getQuantity())).toList(),
                 timeline, actions, issueOf(o), notification, SAFETY_NOTICE);
     }

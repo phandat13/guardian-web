@@ -193,7 +193,7 @@ public class CartService {
             Product p = i.getProduct();
             int available = qtyAtStore.getOrDefault(p.getId(), 0);
             int unit = p.priceFor(member);
-            return new CartLine(p.getId(), p.getSku(), p.getBrand(), p.getName(), p.getVolumeLabel(), p.getImageUrl(),
+            return new CartLine(p.getId(), p.getSku(), p.getBrand(), p.getName(), p.getCategory().name(), p.getVolumeLabel(), p.getImageUrl(),
                     p.getTint(), unit, p.getPrice(), p.getOriginalPrice(), p.getMemberPrice(),
                     i.getQuantity(), unit * i.getQuantity(), available, available >= i.getQuantity(),
                     extras.promotions(p.getId()).stream().map(g -> g.giftName()).toList());
