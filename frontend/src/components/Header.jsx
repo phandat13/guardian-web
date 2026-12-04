@@ -30,6 +30,7 @@ function UserMenu({ name, onLogout }) {
         <div className="user-drop" role="menu">
           <p><small>Thành viên Hội Cam</small><b>{name}</b></p>
           <Link role="menuitem" to="/account"><Icon name="user" size={16} /> Thông tin tài khoản</Link>
+          <Link role="menuitem" to="/account/skin-profile"><Icon name="face" size={16} /> Hồ sơ da</Link>
           <Link role="menuitem" to="/account/orders"><Icon name="box" size={16} /> Đơn hàng của tôi</Link>
           <Link role="menuitem" to="/voucher"><Icon name="ticket" size={16} /> Voucher của tôi</Link>
           <button role="menuitem" className="logout" onClick={() => { setOpen(false); onLogout() }}><Icon name="logout" size={16} /> Đăng xuất</button>

@@ -4,6 +4,8 @@ import { api } from '../api/client'
 import AccountNav from '../components/AccountNav'
 import Crumbs from '../components/Crumbs'
 import Icon from '../components/Icon'
+import SkinScanDemoForm from '../components/SkinScanDemoForm'
+import SkinScanReport from '../components/SkinScanReport'
 import { useApp } from '../context/AppContext'
 
 const PROFILE_PATH = '/api/skin-profile'
@@ -37,8 +39,7 @@ export default function SkinProfile() {
 }
 
 function ProfileContent() {
-  const { meta, storeId, skinProfile: profile, skinProfileView, refreshSkinProfile, toast } = useApp()
-  const [demoStoreId, setDemoStoreId] = useState(storeId || meta.stores[0]?.id || '')
+  const { meta, skinProfile: profile, skinProfileView, refreshSkinProfile, toast } = useApp()
   const [pairing, setPairing] = useState(null)
   const [action, setAction] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -92,10 +93,9 @@ function ProfileContent() {
     })
   }
 
-  function demo(e) {
-    e.preventDefault()
+  function demo(values) {
     return run('demo', async () => {
-      await api(PROFILE_PATH + '/demo', { method: 'POST', body: { storeId: Number(demoStoreId) } })
+      await api(PROFILE_PATH + '/demo', { method: 'POST', body: values })
       await refreshSkinProfile()
       toast('Đã lưu kết quả soi da mẫu')
     })
@@ -135,25 +135,8 @@ function ProfileContent() {
   return (
     <>
       {profile ? (
-        <section className="card skin-report">
-          <div className="skin-report-head">
-            <span className="skin-symbol"><Icon name="face" size={30} /></span>
-            <div>
-              <small>{profile.demo ? 'Kết quả soi da mẫu' : 'Kết quả soi da tại cửa hàng'}</small>
-              <h2>Da {skin?.name.toLowerCase()}</h2>
-              <p>{sourceStore && <>Guardian {sourceStore.name} · </>}{displayDate(profile.measuredAt)}</p>
-            </div>
-          </div>
-          <div className="skin-metrics">
-            <Measurement label="Độ ẩm" icon="drop" value={profile.hydration} />
-            <Measurement label="Độ dầu" icon="sparkle" value={profile.oiliness} />
-          </div>
-          <h3>Mối quan tâm từ lần soi da</h3>
-          {concerns.length ? <div className="chiprow">
-            {concerns.map((concern) => <span key={concern.code} className="chip soft">{concern.name}</span>)}
-          </div> : <p className="muted">Chưa ghi nhận mối quan tâm.</p>}
-          <p className="tiny">Các chỉ số dùng để tham khảo khi chọn mỹ phẩm.</p>
-        </section>
+        <SkinScanReport key={profile.measuredAt} profile={profile} sourceStore={sourceStore} skin={skin}
+          concerns={concerns} date={displayDate(profile.measuredAt)} />
       ) : (
         <section className="card skin-intro">
           <span className="skin-symbol"><Icon name="face" size={30} /></span>
@@ -193,15 +176,9 @@ function ProfileContent() {
             <button className="btn ghost" disabled={!!action} onClick={startPairing}>{pairing ? 'Tạo mã mới' : 'Tạo mã liên kết'}</button>
           </>
         ) : <p className="muted">Máy soi da chưa được kết nối với website này.</p>}
-        {skinProfileView.data.demoAvailable && !profile && (
-          <form onSubmit={demo} className="skin-demo">
-            <label className="field"><span>Cửa hàng mô phỏng</span>
-              <select value={demoStoreId} onChange={(e) => setDemoStoreId(e.target.value)}>
-                {meta.stores.map((store) => <option key={store.id} value={store.id}>Guardian {store.name}</option>)}
-              </select>
-            </label>
-            <button className="btn orange" disabled={!!action || !demoStoreId}>{action === 'demo' ? 'Đang lưu…' : 'Thử kết quả soi da mẫu'}</button>
-          </form>
+        {skinProfileView.data.demoAvailable && (!profile || profile.demo) && (
+          <SkinScanDemoForm key={profile?.measuredAt || 'new'} profile={profile} pending={action === 'demo'}
+            disabled={!!action} onSave={demo} />
         )}
       </section>
 
@@ -217,15 +194,5 @@ function ProfileContent() {
         ) : <button className="textbtn" disabled={!!action} onClick={() => setConfirmDelete(true)}>Xóa hồ sơ da</button>}
       </section>}
     </>
-  )
-}
-
-function Measurement({ label, icon, value }) {
-  return (
-    <div>
-      <span><Icon name={icon} size={17} /> {label}</span>
-      <b>{value}<small> / 100</small></b>
-      <meter min={0} max={100} value={value} aria-label={label} />
-    </div>
   )
 }

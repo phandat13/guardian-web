@@ -36,7 +36,16 @@ function Form() {
   const { cart, customer, requireLogin, setDelivery, setStoreId, clearStore, storeId, refreshCart, toast } = useApp()
   const nav = useNavigate()
   const [step, setStep] = useState(1)
-  const [info, setInfo] = useState({ recipientName: '', phone: '', email: '', address: '', pickupPersonName: '', pickupPersonPhone: '' })
+  const [edits, setEdits] = useState({})
+  const info = {
+    recipientName: customer?.fullName || '',
+    phone: customer?.phone || '',
+    email: customer?.email || '',
+    address: '',
+    pickupPersonName: '',
+    pickupPersonPhone: '',
+    ...edits,
+  }
   const [proxy, setProxy] = useState(false)
   const [pay, setPay] = useState({ method: null, channel: null })
   const [stores, setStores] = useState([])
@@ -44,11 +53,6 @@ function Form() {
   const [errors, setErrors] = useState({})
   const [busy, setBusy] = useState(false)
   const [quote, setQuote] = useState(null)
-
-  useEffect(() => {
-    if (!customer) return
-    setInfo((i) => ({ ...i, recipientName: i.recipientName || customer.fullName || '', phone: i.phone || customer.phone || '', email: i.email || customer.email || '' }))
-  }, [customer])
 
   const cartKey = cart ? cart.id + ':' + cart.items.map((i) => i.productId + 'x' + i.quantity).join(',') : ''
   useEffect(() => {
@@ -70,7 +74,8 @@ function Form() {
   const chosenStore = cart.store?.id === storeId && cart.store
     ? { store: cart.store, canFulfill: cart.storeCanFulfill } : null
   const set = (k) => (e) => {
-    setInfo({ ...info, [k]: e.target.value })
+    const value = e.target.value
+    setEdits((previous) => ({ ...previous, [k]: value }))
     setErrors(({ [k]: _fixed, ...rest }) => rest)
   }
 

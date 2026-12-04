@@ -37,7 +37,7 @@ public final class CatalogDtos {
                                 List<ProductCard> boughtTogether, String pairingSource, List<Long> ratingCounts,
                                 List<ProductCard> related) {}
 
-    public record ReviewDto(Long id, int rating, String content, String author, LocalDateTime createdAt) {}
+    public record ReviewDto(Long id, int rating, String content, String author, LocalDateTime createdAt, boolean demo) {}
 
     // ---------- Tìm kiếm thông minh ----------
 

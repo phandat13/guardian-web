@@ -17,6 +17,7 @@ const PROVIDER_STATUS_TEXT = {
 }
 
 const HISTORY_TURNS = 12
+const CURRENT_FIT_QUESTION = /^(?:(?:sản phẩm|món|chai|kem|serum) (?:này|đó) )?(?:có )?(?:phù hợp với|hợp(?: với)?) da (?:tôi|mình|em)(?: không)?[?!.]*$/i
 
 const STARTERS = [
   'Da dầu mụn nên dùng sữa rửa mặt nào?',
@@ -26,9 +27,16 @@ const STARTERS = [
   'Nhận hàng tại cửa hàng thế nào?',
 ]
 
-export default function AdvisorChat({ context, category }) {
+export default function AdvisorChat({ context, category, intent }) {
   const { meta, storeId, store, quickAdd, setCompare, setStorePicker, toast, skinProfile } = useApp()
   const usesProfile = skinProfile?.personalizationEnabled
+  const fitMode = !!context && intent === 'fit'
+  const [showGuide, setShowGuide] = useState(!fitMode)
+  const [showFitForm, setShowFitForm] = useState(fitMode && !usesProfile)
+  const [manualFit, setManualFit] = useState(false)
+  const [fitDetail, setFitDetail] = useState(null)
+  const [fitError, setFitError] = useState('')
+  const fitProductId = fitMode ? context.id : null
   const list = useMemo(() => questions(meta), [meta])
   const categoryOption = category && meta.departments.flatMap((d) => d.categories).find((x) => x.code === category)
   const initial = () => {
@@ -73,8 +81,18 @@ export default function AdvisorChat({ context, category }) {
     return () => { alive = false; clearTimeout(t) }
   }, [refName])
 
+  useEffect(() => {
+    if (!fitProductId) return
+    const controller = new AbortController()
+    setFitError('')
+    api('/api/products/' + fitProductId, { signal: controller.signal })
+      .then((detail) => { if (!controller.signal.aborted) setFitDetail(detail) })
+      .catch((error) => { if (error.name !== 'AbortError') setFitError(error.message) })
+    return () => controller.abort()
+  }, [fitProductId])
+
   function reset() {
-    setAnswers(initial()); setStep(firstStep); setDraft([]); setRefName(null); setRefHits([]); setReference(null); setResult(null); setThread([]); setHistory([]); setFree('')
+    setAnswers(initial()); setStep(firstStep); setDraft([]); setRefName(null); setRefHits([]); setReference(null); setResult(null); setThread([]); setHistory([]); setFree(''); setShowGuide(!fitMode); setShowFitForm(fitMode && !usesProfile); setManualFit(false)
   }
 
   const values = (a, key) => (a[key] || []).map((x) => x.value)
@@ -136,6 +154,11 @@ export default function AdvisorChat({ context, category }) {
   async function ask(raw) {
     const text = raw.trim()
     if (busy || !text) return
+    if (fitDetail && CURRENT_FIT_QUESTION.test(text)) {
+      setFree('')
+      say(text, <FitAnswer d={fitDetail} answers={answers} />)
+      return
+    }
     const question = { role: 'user', content: text }
     setFree('')
     setPendingQuestion(text)
@@ -232,25 +255,62 @@ export default function AdvisorChat({ context, category }) {
   }
 
   const quick = [
-    ['Có hợp da tôi không?', askFit], ['Nên chọn A hay B?', askCompare], ['Có món rẻ hơn?', askCheaper],
+    ...(!fitMode ? [['Có hợp da tôi không?', askFit]] : []), ['Nên chọn A hay B?', askCompare], ['Có món rẻ hơn?', askCheaper],
     ['Dùng chung được không?', askCombine], ['Dung tích nào lợi hơn?', askSize],
   ]
 
-  const current = !done ? list[step] : null
+  const current = showGuide && !done ? list[step] : null
+  const hasSkin = answers.skin?.[0]?.value && answers.skin[0].value !== 'UNKNOWN'
+  const selectionLabel = hasSkin ? answers.skin[0].label : 'Chưa chọn loại da'
+  const concernLabels = (answers.concerns || []).filter((item) => item.value).map((item) => item.label)
+  function useFitCriteria(skin, concerns) {
+    setAnswers((previous) => ({
+      ...previous,
+      skin: list[0].options.filter((option) => option.value === skin),
+      concerns: meta.concerns.filter((item) => concerns.includes(item.code))
+        .map(({ code, name }) => ({ id: code, label: name, value: code })),
+    }))
+    setManualFit(true)
+    setShowFitForm(false)
+    if (showGuide) {
+      setResult(null)
+      setStep(categoryOption ? 3 : 2)
+      setDraft([])
+      setRefName(null)
+    }
+  }
 
   return (
     <div className="chat">
       <div className="chat-body" ref={body} aria-live="polite">
-        <Bot>Chào bạn! Mình là trợ lý tư vấn của Guardian. Bạn cứ kể mình nghe tình trạng da, tóc hay món đang cần tìm – mình sẽ tra sản phẩm, giá, ưu đãi và cửa hàng còn hàng giúp bạn. Hoặc trả lời vài câu hỏi nhanh bên dưới nhé.</Bot>
-        {usesProfile && <div className="chat-profile">
-          <Icon name="face" size={16} />
-          <Link to="/account/skin-profile">Hồ sơ da đang được dùng để tư vấn</Link>
-        </div>}
-        {context && (
-          <Bot>Bạn đang xem <b>{context.name}</b>. Bạn có thể hỏi nhanh bên dưới, hoặc trả lời câu hỏi để mình đối chiếu kỹ hơn.</Bot>
-        )}
+        {!fitMode && <Bot>Chào bạn! Bạn có thể hỏi về sản phẩm, giá, ưu đãi hoặc cửa hàng còn hàng.</Bot>}
+        {context && !fitMode && <Bot>Bạn đang xem <b>{context.name}</b>.</Bot>}
 
-        {list.map((q, i) => (answers[q.key] && (i < step || done)) && (
+        {(fitMode || usesProfile) && <div className="chat-skin-card">
+          <div className="chat-skin-title">
+            <strong><Icon name="face" size={17} /> {usesProfile && !manualFit ? 'Hồ sơ da của bạn' : 'Thông tin da dùng để tư vấn'}</strong>
+            <button type="button" className="textbtn" disabled={busy} onClick={() => setShowFitForm((current) => !current)}>
+              {showFitForm ? 'Đóng' : 'Sửa'}
+            </button>
+          </div>
+          <p><b>{selectionLabel}</b>{concernLabels.length > 0 && <> · {concernLabels.join(', ')}</>}</p>
+          {usesProfile && !manualFit && <Link className="textbtn" to="/account/skin-profile">Xem hồ sơ da</Link>}
+          {showFitForm && <FitCriteria key={JSON.stringify([answers.skin, answers.concerns])} meta={meta}
+            answers={answers} onApply={useFitCriteria} />}
+        </div>}
+
+        {fitMode && <Bot>
+          <p><b>{context.brand} {context.name} {context.volumeLabel}</b></p>
+          {fitError ? <p className="err">{fitError}</p> : fitDetail ? <FitAnswer d={fitDetail} answers={answers} /> :
+            <p role="status">Đang đối chiếu thông tin sản phẩm…</p>}
+          {!showGuide && <button type="button" className="textbtn" onClick={() => {
+            if (hasSkin) setStep(categoryOption ? 3 : 2)
+            setShowGuide(true)
+          }}>Tư vấn thêm sản phẩm</button>}
+        </Bot>}
+
+        {showGuide && list.map((q, i) => (answers[q.key] && (i < step || done)
+          && !((fitMode || usesProfile) && ['skin', 'concerns'].includes(q.key))) && (
           <div key={q.key}>
             <Bot>{q.title}</Bot>
             <div className="me">
@@ -406,33 +466,79 @@ function Mini({ p }) {
   )
 }
 
-/** Phù hợp / Cần lưu ý / Chưa khuyến nghị – chỉ dựa trên nhãn đã có. */
+function FitCriteria({ meta, answers, onApply }) {
+  const [skin, setSkin] = useState(answers.skin?.[0]?.value || '')
+  const [concerns, setConcerns] = useState((answers.concerns || []).map((item) => item.value))
+  return (
+    <form className="chat-fit-form" onSubmit={(event) => { event.preventDefault(); onApply(skin, concerns) }}>
+      <label className="field"><span>Loại da</span><select aria-label="Loại da" value={skin} onChange={(e) => setSkin(e.target.value)} required>
+        <option value="">Chọn loại da</option>
+        {meta.skinTypes.map(({ code, name }) => <option key={code} value={code}>Da {name.toLowerCase()}</option>)}
+      </select></label>
+      <fieldset>
+        <legend>Mối quan tâm (tùy chọn)</legend>
+        <div className="chiprow">
+          {meta.concerns.map(({ code, name }) => <label className="chip skin-check" key={code}>
+            <input type="checkbox" checked={concerns.includes(code)}
+              onChange={() => setConcerns((items) => items.includes(code) ? items.filter((item) => item !== code) : [...items, code])} />
+            {name}
+          </label>)}
+        </div>
+      </fieldset>
+      <button type="submit" className="btn orange small">Đối chiếu với da của tôi</button>
+    </form>
+  )
+}
+
 function FitAnswer({ d, answers }) {
   const p = d.product
-  const skin = answers.skin?.[0]
-  const wanted = (answers.concerns || []).map((x) => x.value).filter(Boolean)
-  const hasSkin = p.skinTypes.length > 0
-  const skinOk = skin && p.skinTypes.some((s) => s.code === skin.value)
-  const strong = /salicylic|bha|retinol|aha|glycolic/i.test(d.keyIngredients || '')
-  const matched = p.concerns.filter((c) => wanted.includes(c.code))
+  const skin = answers.skin?.find((item) => item.value !== 'UNKNOWN')
+  const wanted = (answers.concerns || []).map((item) => item.value).filter(Boolean)
+  const matched = p.concerns.filter((concern) => wanted.includes(concern.code))
+  const skinFits = skin && p.skinTypes.some((type) => type.code === skin.value)
+  const ingredients = d.keyIngredients || ''
+  const fragrant = /(?:^|,\s*)(fragrance|parfum|hương liệu)(?:\b|$)/i.test(ingredients)
+  const strong = /salicylic|\bbha\b|retinol|\baha\b|glycolic/i.test(ingredients)
+  const caution = (skin?.value === 'SENSITIVE' || wanted.includes('IRRITATION')) && (fragrant || strong)
 
-  let verdict = 'Cần lưu ý'
-  if (skin && skin.value !== 'UNKNOWN' && hasSkin && !skinOk) verdict = 'Chưa khuyến nghị'
-  else if (skinOk && !(strong && skin.value === 'SENSITIVE')) verdict = 'Phù hợp'
+  let verdict = 'Chưa đủ thông tin'
+  let reason = 'Chọn loại da trong ô thông tin phía trên để mình đối chiếu.'
+  let tone = 'warn'
+  if (skin && p.skinTypes.length > 0) {
+    if (skinFits && !caution) {
+      verdict = 'Có thể phù hợp'
+      reason = selectionReason(skin.label, matched)
+      tone = 'ok'
+    } else {
+      verdict = 'Cần cân nhắc'
+      reason = skinFits ? 'Loại da của bạn khớp với nhãn, nhưng thành phần có thể cần lưu ý với da dễ kích ứng.'
+        : 'Nhãn sản phẩm hiện chưa ghi phù hợp với ' + skin.label.toLowerCase() + '.'
+    }
+  } else if (skin) {
+    reason = 'Danh mục chưa có dữ liệu về loại da phù hợp cho sản phẩm này.'
+  }
 
   return (
     <>
-      <p><span className={'verdict ' + (verdict === 'Phù hợp' ? 'ok' : verdict === 'Cần lưu ý' ? 'warn' : 'no')}>{verdict}</span></p>
-      <ul>
-        <li>Nhãn loại da: {hasSkin ? p.skinTypes.map((s) => s.name).join(', ') : 'chưa có dữ liệu'}</li>
-        <li>Vấn đề da hỗ trợ: {p.concerns.length ? p.concerns.map((c) => c.name).join(', ') : 'chưa có dữ liệu'}</li>
-        {matched.length > 0 && <li>Khớp mối quan tâm của bạn: {matched.map((c) => c.name).join(', ')}</li>}
-        <li>Thành phần nổi bật: {d.keyIngredients || 'chưa có dữ liệu'}</li>
-        {strong && <li>Có hoạt chất mạnh: thử trên vùng da nhỏ trước, bắt đầu với tần suất thấp.</li>}
-        {!skin && <li>Bạn chưa cho mình biết loại da – trả lời câu 1 để đối chiếu chính xác hơn.</li>}
-      </ul>
+      <p><span className={'verdict ' + tone}>{verdict}</span></p>
+      <p>{reason}</p>
+      {skin && (
+        <ul>
+          {p.skinTypes.length > 0 && <li>Loại da trên nhãn: {p.skinTypes.map((type) => type.name).join(', ')}.</li>}
+          {wanted.length > 0 && matched.length === 0 && <li>Chưa có nhãn trùng với mối quan tâm bạn chọn.</li>}
+          {fragrant && <li>Có hương liệu. Kiểm tra nhãn nếu da bạn dễ kích ứng.</li>}
+          {strong && <li>Có hoạt chất cần lưu ý. Đọc hướng dẫn của sản phẩm trước khi dùng.</li>}
+          {!fragrant && !strong && d.cautions && <li>{d.cautions}</li>}
+        </ul>
+      )}
     </>
   )
+}
+
+function selectionReason(skinLabel, matched) {
+  const skin = skinLabel.toLowerCase()
+  return matched.length ? 'Nhãn sản phẩm khớp với ' + skin + ' và mối quan tâm: ' + matched.map((item) => item.name).join(', ') + '.'
+    : 'Nhãn của sản phẩm có ghi phù hợp với ' + skin + '.'
 }
 
 function CompareAnswer({ c }) {

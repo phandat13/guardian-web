@@ -144,7 +144,7 @@ export function AppProvider({ children }) {
     })
   }
 
-  const openAdvisor = (product = null) => setAdvisor({ open: true, product })
+  const openAdvisor = (product = null, intent = null) => setAdvisor({ open: true, product, intent })
   const closeAdvisor = () => setAdvisor((a) => ({ ...a, open: false }))
 
   /** Đổi cửa hàng đang chọn: lưu lại + cập nhật vào giỏ. */
