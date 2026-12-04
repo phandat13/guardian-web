@@ -82,7 +82,7 @@ function Carousel() {
 }
 
 export default function Home() {
-  const { meta, storeId, store, setStorePicker, openAdvisor, customer } = useApp()
+  const { meta, storeId, store, setStorePicker, openAdvisor, customer, skinProfile } = useApp()
   const [tab, setTab] = useState(0)
   const [bestDepartment, setBestDepartment] = useState('')
   const [reco, setReco] = useState(null)
@@ -135,6 +135,8 @@ export default function Home() {
           <em>{store ? 'Đổi' : 'Chọn'}</em>
         </button>
       </div>
+
+      <SkinRecommendations key={JSON.stringify([customer?.id, skinProfile?.measuredAt, skinProfile?.personalizationEnabled, storeId])} />
 
       <section className="flash">
         <header>
@@ -216,5 +218,42 @@ export default function Home() {
         </div>
       </section>
     </div>
+  )
+}
+
+function SkinRecommendations() {
+  const { storeId, skinProfile, meta } = useApp()
+  const [recommendations, setRecommendations] = useState(null)
+  const enabled = !!skinProfile?.personalizationEnabled
+
+  useEffect(() => {
+    if (!enabled) return
+    let alive = true
+    api('/api/skin-profile/recommendations' + qs({ storeId }))
+      .then((items) => { if (alive) setRecommendations({ items: items.slice(0, 5) }) })
+      .catch((error) => { if (alive) setRecommendations({ error: error.message }) })
+    return () => { alive = false }
+  }, [enabled, storeId])
+
+  const skin = meta.skinTypes.find((type) => type.code === skinProfile?.skinType)
+  return (
+    <section className="home-skin" id="goi-y-ho-so-da">
+      <header>
+        <span className="skin-symbol"><Icon name="face" size={26} /></span>
+        <div>
+          <h2>{enabled ? 'Gợi ý theo hồ sơ da' : 'Hồ sơ da của bạn'}</h2>
+          <p>{enabled
+            ? (skin ? 'Da ' + skin.name.toLowerCase() + ' · ' : '') + 'Gợi ý dựa trên nhãn sản phẩm' + (skinProfile.demo ? ' và kết quả soi da mẫu.' : '.')
+            : skinProfile ? 'Bật cá nhân hóa để xem sản phẩm phù hợp với kết quả soi da.' : 'Liên kết kết quả soi da tại cửa hàng để nhận gợi ý sản phẩm.'}</p>
+        </div>
+        <Link className="btn ghost" to="/account/skin-profile">Xem hồ sơ da <Icon name="right" size={16} /></Link>
+      </header>
+      {enabled && (
+        !recommendations ? <p className="loading">Đang tìm sản phẩm phù hợp…</p> :
+          recommendations.error ? <p className="err" role="status">{recommendations.error}</p> :
+          recommendations.items.length ? <ProductGrid items={recommendations.items.map((item) => item.product)} /> :
+          <p className="muted">Chưa có sản phẩm khớp với hồ sơ da {storeId ? 'tại cửa hàng đã chọn.' : 'trong danh mục.'}</p>
+      )}
+    </section>
   )
 }

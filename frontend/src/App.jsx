@@ -17,6 +17,7 @@ import Order from './pages/Order'
 import Product from './pages/Product'
 import Refill from './pages/Refill'
 import Stores from './pages/Stores'
+import SkinProfile from './pages/SkinProfile'
 
 export default function App() {
   return (
@@ -40,6 +41,7 @@ export default function App() {
         <Route path="/advice" element={<Advice />} />
         <Route path="/refill" element={<Refill />} />
         <Route path="/account" element={<Account />} />
+        <Route path="/account/skin-profile" element={<SkinProfile />} />
         <Route path="/account/orders" element={<Orders />} />
         <Route path="/voucher" element={<Vouchers />} />
         <Route path="/guardian-awards" element={<Awards />} />

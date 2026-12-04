@@ -10,7 +10,7 @@ import { ProductGrid } from '../components/ProductCard'
 import StockBadge from '../components/StockBadge'
 import { useApp } from '../context/AppContext'
 
-const TABS = [['intro', 'Giới thiệu'], ['benefit', 'Công dụng'], ['ingredient', 'Thành phần'], ['usage', 'Hướng dẫn sử dụng'], ['specs', 'Thông số'], ['reviews', 'Đánh giá']]
+const TABS = [['intro', 'Giới thiệu'], ['benefit', 'Công dụng'], ['ingredient', 'Thành phần'], ['usage', 'Hướng dẫn sử dụng'], ['specs', 'Thông tin thêm'], ['reviews', 'Đánh giá']]
 const shortDate = (iso) => iso.slice(8, 10) + '.' + iso.slice(5, 7)
 
 export default function Product() {
@@ -25,6 +25,7 @@ export default function Product() {
   const [view, setView] = useState(0)
   const [adding, setAdding] = useState(false)
   const [sticky, setSticky] = useState(false)
+  const [activeTab, setActiveTab] = useState('intro')
   const buyRef = useRef(null)
 
   useEffect(() => {
@@ -36,7 +37,8 @@ export default function Product() {
     return () => { alive = false }
   }, [id, storeId, customer, recordView])
 
-  useEffect(() => { setQty(1); setView(0) }, [id, storeId])
+  useEffect(() => { setQty(1) }, [id, storeId])
+  useEffect(() => { setView(0); setActiveTab('intro'); setSticky(false) }, [id])
 
   useEffect(() => {
     const onScroll = () => setSticky(buyRef.current ? buyRef.current.getBoundingClientRect().bottom < 0 : false)
@@ -58,7 +60,13 @@ export default function Product() {
   const loadingStock = !!storeId && loadedStore !== storeId
   const out = receiving && stock?.quantity === 0
   const buyDisabled = limit < qty || loadingStock || adding || !app.cart
-  const jump = (key) => document.getElementById('tab-' + key)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  const jump = (key) => {
+    const section = document.getElementById('tab-' + key)
+    if (!section) return
+    if (section instanceof HTMLDetailsElement) section.open = true
+    setActiveTab(key)
+    section.scrollIntoView({ block: 'start' })
+  }
 
   async function buy(buyNow) {
     if (buyDisabled) return
@@ -80,6 +88,29 @@ export default function Product() {
   }
 
   const pickStore = () => setStorePicker({ product: p })
+  const title = [p.brand, p.name, p.volumeLabel].filter(Boolean).join(' ')
+  const hasDescription = d.description && !d.description.startsWith('Sản phẩm được đối chiếu')
+  const gallery = (
+    <div className="gallery">
+      <div className="main-art">
+        <ProductArt p={p} view={view} />
+        {d.promotions.length > 0 && <span className="promo-badge">QUÀ TẶNG · đến {shortDate(d.promotions[0].endsOn)}</span>}
+      </div>
+      {photos.length > 1 && (
+        <div className="thumbs">
+          {photos.map((v, i) => (
+            <button key={v} className={view === v ? 'on' : ''} aria-label={'Ảnh ' + (i + 1)}
+              aria-pressed={view === v} onClick={() => setView(v)}><ProductArt p={p} view={v} /></button>
+          ))}
+        </div>
+      )}
+      <div className="usp">
+        <span><Icon name="truck" /> Freeship đơn từ 0đ</span>
+        <span><Icon name="bolt" /> Giao siêu tốc 2H</span>
+        <span><Icon name="ticket" /> Bạn mới nhận mã 10%</span>
+      </div>
+    </div>
+  )
 
   const qtyBox = (
     <div className="qty">
@@ -94,36 +125,13 @@ export default function Product() {
       <Crumbs items={[[dept?.name || 'Sản phẩm', dept && '/c/' + dept.slug], [p.brand + ' ' + p.name]]} />
 
       <div className="pdp-top">
-        <div className="pdp-left">
-          <div className="gallery">
-            <div className="main-art">
-              <ProductArt p={p} view={view} />
-              {d.promotions.length > 0 && <span className="promo-badge">QUÀ TẶNG · đến {shortDate(d.promotions[0].endsOn)}</span>}
-            </div>
-            {photos.length > 1 && (
-              <div className="thumbs">
-                {photos.map((v, i) => (
-                  <button key={v} className={view === v ? 'on' : ''} aria-label={'Ảnh ' + (i + 1)}
-                    aria-pressed={view === v} onClick={() => setView(v)}><ProductArt p={p} view={v} /></button>
-                ))}
-              </div>
-            )}
-            <div className="usp">
-              <span><Icon name="truck" /> Freeship đơn từ 0đ</span>
-              <span><Icon name="bolt" /> Giao siêu tốc 2H</span>
-              <span><Icon name="ticket" /> Bạn mới nhận mã 10%</span>
-            </div>
-          </div>
-
-          {d.boughtTogether.length > 0 && <BoughtTogether key={p.id} main={p} others={d.boughtTogether} />}
-        </div>
-
+        {gallery}
         <div className="pdp-info">
-          <h1>{p.brand} {p.name} {p.volumeLabel}</h1>
+          <Link className="pdp-brand" to={'/search' + qs({ brand: p.brand })}>{p.brand}</Link>
+          <h1>{p.name} {p.volumeLabel}</h1>
           <div className="meta-line">
             <button className="textbtn" onClick={() => jump('reviews')}><Stars value={p.rating} count={p.ratingCount} /></button>
-            <span>Thương hiệu <Link to={'/search' + qs({ brand: p.brand })}>{p.brand.toUpperCase()}</Link></span>
-            <span>SKU: {p.sku}</span>
+            <span>SKU {p.sku.replace(/^GDN-/, '')}</span>
           </div>
           <div className="price-line">
             <Price p={p} big />
@@ -161,6 +169,38 @@ export default function Product() {
             </div>
           )}
 
+          <div className="purchase" ref={buyRef}>
+            <div className="buy">
+              {qtyBox}
+              <button className="btn pdp-store-btn" onClick={pickStore} disabled={adding}>
+                <Icon name="pin" size={18} /> {store ? 'Đổi cửa hàng' : 'Chọn cửa hàng'}
+              </button>
+              <button className="btn pdp-cart-btn" disabled={buyDisabled} onClick={() => buy(false)}>
+                <Icon name="cart" size={19} /> Thêm vào giỏ
+              </button>
+              <button className="btn pdp-buy-btn" disabled={buyDisabled} onClick={() => buy(true)}>
+                <Icon name="bolt" size={17} /> Mua ngay
+              </button>
+            </div>
+            <div className="store-status" aria-live="polite">
+              {loadingStock ? 'Đang cập nhật tồn kho cửa hàng…' : store && stock ? (
+                <><StockBadge stock={stock} /><span><b>{stock.quantity} sản phẩm</b> tại <b>Guardian {store.name}</b>
+                  {alreadyInCart > 0 && <> · {alreadyInCart} trong giỏ</>}
+                  {!receiving && <> · Giỏ đang chọn giao tận nơi</>}
+                </span>
+                  <button type="button" className="textbtn" disabled={adding} onClick={() => app.clearStore().catch((e) => toast(e.message))}>Bỏ chọn</button></>
+              ) : <><Icon name="info" size={15} /> Kiểm tra hàng trước khi đến nhận tại quầy.</>}
+              {limit < qty && !out && !loadingStock && <span>Chỉ có thể thêm tối đa {limit} sản phẩm.</span>}
+            </div>
+            {out && (
+              <button className="btn ghost block" disabled={adding || !app.cart || alreadyInCart >= 20} onClick={async () => {
+                setAdding(true)
+                try { await app.addToCart(p.id, qty, 'DELIVERY'); nav('/cart') }
+                catch (e) { toast(e.message) } finally { setAdding(false) }
+              }}>Mua và giao tận nơi</button>
+            )}
+          </div>
+
           {d.promotions.map((g, i) => (
             <details key={g.id} className="gift" open={i < 2}>
               <summary>
@@ -176,8 +216,8 @@ export default function Product() {
             </details>
           ))}
 
-          <div className="voucher-box">
-            <h3><Icon name="ticket" /> Voucher Tiết Kiệm</h3>
+          <details className="voucher-box">
+            <summary><Icon name="ticket" /> Voucher tiết kiệm <Icon name="down" size={15} /></summary>
             <ul>
               <li><b>Giảm 40K</b> đơn từ 399K <em>KHOEDEP40</em></li>
               <li><b>Giảm 70K</b> đơn từ 599K <em>KHOEDEP70</em></li>
@@ -185,88 +225,91 @@ export default function Product() {
               <li><b>Giảm 33K</b> đơn từ 299K – riêng Hội Cam <em>HOICAM33</em></li>
             </ul>
             <small>Chọn mã tại giỏ hàng hoặc bước thanh toán. Ưu đãi minh họa.</small>
-          </div>
+          </details>
 
-          <div className="buy" ref={buyRef}>
-            {qtyBox}
-            <button className="btn green" onClick={pickStore}><Icon name="store" /> {store ? 'Đổi cửa hàng' : 'Chọn cửa hàng'}</button>
-            <button className="btn orange" disabled={buyDisabled} onClick={() => buy(false)}><Icon name="cart" /> THÊM VÀO GIỎ</button>
-            <button className="btn red" disabled={buyDisabled} onClick={() => buy(true)}>MUA NGAY</button>
-          </div>
-          <p className="store-status">
-            {loadingStock ? 'Đang cập nhật tồn kho cửa hàng…' : store && stock ? (
-              <><StockBadge stock={stock} /> <b>{stock.quantity} sản phẩm</b> tại <b>Guardian {store.name}</b>
-                {alreadyInCart > 0 && <> · {alreadyInCart} trong giỏ</>}
-                {!receiving && <> · Giỏ đang chọn giao tận nơi</>}
-                {' · '}<button className="textbtn" onClick={pickStore}>Xem cửa hàng khác</button>
-                {' · '}<button className="textbtn" onClick={() => app.clearStore().catch((e) => toast(e.message))}>Bỏ chọn</button></>
-            ) : <><Icon name="info" size={14} /> Chọn cửa hàng để kiểm tra số lượng nhận tại quầy.</>}
-          </p>
-          {out && (
-            <button className="btn ghost block" disabled={adding || !app.cart} onClick={async () => {
-              setAdding(true)
-              try { await app.addToCart(p.id, qty, 'DELIVERY'); nav('/cart') } catch (e) { toast(e.message) } finally { setAdding(false) }
-            }}>Mua và giao tận nơi</button>
-          )}
           <button className="ask-ai" onClick={() => openAdvisor(p)}><Icon name="sparkle" /> Hỏi trợ lý AI: sản phẩm này có hợp da tôi không?</button>
         </div>
       </div>
 
-      <div className="tabs sticky-tabs">
-        {TABS.map(([key, label]) => <button key={key} onClick={() => jump(key)}>{label}{key === 'reviews' && p.ratingCount > 0 ? ` (${p.ratingCount})` : ''}</button>)}
-      </div>
+      {!loadingStock && d.boughtTogether.length > 0 && (
+        <BoughtTogether key={p.id + ':' + storeId} main={p} others={d.boughtTogether} source={d.pairingSource}
+          busy={adding} setBusy={setAdding} onPickStore={pickStore} />
+      )}
+
+      <nav className="tabs sticky-tabs" aria-label="Thông tin sản phẩm">
+        {TABS.map(([key, label]) => <a key={key} href={'#tab-' + key} aria-current={activeTab === key ? 'location' : undefined}
+          onClick={(event) => { event.preventDefault(); jump(key) }}>
+          {label}{key === 'reviews' && p.ratingCount > 0 ? ` (${p.ratingCount})` : ''}
+        </a>)}
+      </nav>
 
       <div className="pdp-detail">
-        <div>
-          <section id="tab-intro">
-            <h2>Giới thiệu</h2>
-            <p>{d.description?.startsWith('Sản phẩm được đối chiếu') ? p.name + ' của ' + p.brand + (p.volumeLabel ? ', quy cách ' + p.volumeLabel + '.' : '.') : d.description || p.name}</p>
-            {d.sourceUrl && <a className="textbtn" href={d.sourceUrl} target="_blank" rel="noreferrer">Thông tin sản phẩm tại Guardian</a>}
+        <div className="detail-main">
+          <section id="tab-intro" className="detail-intro">
+            <h2>{title}</h2>
+            {hasDescription ? <p>{d.description}</p> :
+              <p>Xem thông tin từ Guardian và hướng dẫn trên bao bì của phiên bản {p.volumeLabel || 'này'}.</p>}
           </section>
 
           <section id="tab-benefit">
             <div className="benefit-box">
-              <h3>Lợi ích nổi bật</h3>
-              {d.benefits.length ? <ul>{d.benefits.map((b) => <li key={b}><Icon name="check" size={16} /> {b}</li>)}</ul> : <p>Chưa có dữ liệu.</p>}
+              <h3><Icon name="check" size={18} /> Công dụng nổi bật</h3>
+              {d.benefits.length ? <ul>{d.benefits.map((b) => <li key={b}>{b}</li>)}</ul> :
+                <p>Đang cập nhật thông tin công dụng cho sản phẩm này.</p>}
             </div>
-            <h3>Phù hợp với:</h3>
-            <dl className="suit">
-              <dt>Loại da</dt><dd>{p.skinTypes.length ? p.skinTypes.map((s) => <Link key={s.code} to={'/c/cham-soc-da-mat?skin=' + s.code} className="chip soft">Da {s.name.toLowerCase()}</Link>) : 'Chưa có dữ liệu'}</dd>
-              <dt>Mối quan tâm</dt><dd>{p.concerns.length ? p.concerns.map((c) => <Link key={c.code} to={'/c/cham-soc-da-mat?concern=' + c.code} className="chip soft">{c.name}</Link>) : 'Chưa có dữ liệu'}</dd>
-            </dl>
+            {(p.skinTypes.length > 0 || p.concerns.length > 0) && (
+              <div className="detail-suit">
+                <h3>Phù hợp với</h3>
+                <dl className="suit">
+                  {!!p.skinTypes.length && <><dt>Loại da</dt><dd>{p.skinTypes.map((skin) =>
+                    <Link key={skin.code} to={'/c/cham-soc-da-mat?skin=' + skin.code} className="chip soft">Da {skin.name.toLowerCase()}</Link>)}</dd></>}
+                  {!!p.concerns.length && <><dt>Mối quan tâm</dt><dd>{p.concerns.map((concern) =>
+                    <Link key={concern.code} to={'/c/cham-soc-da-mat?concern=' + concern.code} className="chip soft">{concern.name}</Link>)}</dd></>}
+                </dl>
+              </div>
+            )}
           </section>
 
-          <details id="tab-ingredient" className="acc" open>
+          <details id="tab-ingredient" className="acc">
             <summary>Thành phần</summary>
             {d.ingredients.length ? (
-              <table className="ing">
-                <thead><tr><th>Thành phần nổi bật</th><th>Vai trò</th></tr></thead>
-                <tbody>{d.ingredients.map((x) => <tr key={x.name}><td>{x.name}</td><td>{x.role || 'Chưa có dữ liệu'}</td></tr>)}</tbody>
-              </table>
-            ) : <p>Chưa có dữ liệu thành phần.</p>}
-            <p className="tiny">Chỉ liệt kê thành phần nổi bật. Xem bảng thành phần đầy đủ trên bao bì.</p>
+              <>
+                <table className="ing">
+                  <thead><tr><th scope="col">Thành phần nổi bật</th><th scope="col">Vai trò</th></tr></thead>
+                  <tbody>{d.ingredients.map((ingredient) => <tr key={ingredient.name}><td>{ingredient.name}</td><td>{ingredient.role || '—'}</td></tr>)}</tbody>
+                </table>
+                <p className="tiny">Xem bảng thành phần đầy đủ trên bao bì hoặc trang của hãng.</p>
+              </>
+            ) : <p>Xem bảng thành phần trên bao bì hoặc trang sản phẩm tại Guardian.</p>}
           </details>
 
-          <details id="tab-usage" className="acc" open>
+          <details id="tab-usage" className="acc">
             <summary>Hướng dẫn sử dụng</summary>
-            <p className="detail-copy">{d.usageGuide || 'Xem hướng dẫn trên bao bì sản phẩm.'}</p>
+            {d.usageGuide?.includes('\n') ? <ol>{d.usageGuide.split('\n').map((step) => <li key={step}>{step}</li>)}</ol> :
+              <p>{d.usageGuide || 'Xem hướng dẫn trên bao bì sản phẩm.'}</p>}
             {d.storage && <p><b>Bảo quản</b> · {d.storage}</p>}
-            {d.cautions && <p><b>Lưu ý</b> · {d.cautions}</p>}
+            {d.cautions && <p className="usage-note"><Icon name="info" size={17} /> <span>{d.cautions}</span></p>}
             {p.liquidVolume && p.category !== 'SUPPLEMENT' && (
-              <p><Link to={'/refill?productId=' + p.id}>Ước tính ngày cần mua lại theo nhịp sử dụng của bạn</Link></p>
+              <Link className="textbtn" to={'/refill?productId=' + p.id}>Ước tính ngày cần mua lại</Link>
             )}
           </details>
         </div>
 
-        <aside id="tab-specs">
-          <h3>Thông số sản phẩm</h3>
+        <aside id="tab-specs" aria-label="Thông tin thêm">
+          <h3>Thông tin thêm</h3>
           <table className="specs">
             <tbody>
-              {[['Thương hiệu', p.brand], ['SKU', p.sku], ['Xuất xứ thương hiệu', d.origin], ['Nơi sản xuất', d.madeIn],
+              {[['Thương hiệu', p.brand], ['SKU Guardian', p.sku.replace(/^GDN-/, '')], ['Xuất xứ thương hiệu', d.origin], ['Nơi sản xuất', d.madeIn],
                 ['Hạn sử dụng', d.shelfLife], ['Quy cách', p.volumeLabel], ['Phân loại', p.productType], ['Đặc tính', d.features],
-                ['Mã vạch', d.barcode]].map(([k, v]) => <tr key={k}><th>{k}</th><td>{v || 'Đang cập nhật'}</td></tr>)}
+                ['Mã vạch', d.barcode]].filter(([, value]) => value)
+                .map(([label, value]) => <tr key={label}><th scope="row">{label}</th><td>{value}</td></tr>)}
             </tbody>
           </table>
+          {(d.sourceUrl || d.detailSourceUrl) && <div className="detail-sources">
+            <h4>Nguồn tham khảo</h4>
+            {d.detailSourceUrl && <a href={d.detailSourceUrl} target="_blank" rel="noreferrer">Trang chính thức của {p.brand} <Icon name="right" size={13} /></a>}
+            {d.sourceUrl && <a href={d.sourceUrl} target="_blank" rel="noreferrer">Sản phẩm tại Guardian <Icon name="right" size={13} /></a>}
+          </div>}
           <ProductQr key={p.sku} sku={p.sku} />
           <div className="assure">
             <p><Icon name="refresh" /> Đổi trả miễn phí 30 ngày</p>
@@ -294,8 +337,8 @@ export default function Product() {
             <span className="thumb"><ProductArt p={p} /></span>
             <div className="buybar-name"><b>{p.brand} {p.name} {p.volumeLabel}</b><Price p={p} /></div>
             {qtyBox}
-            <button className="btn orange" disabled={buyDisabled} onClick={() => buy(false)}>THÊM VÀO GIỎ</button>
-            <button className="btn red" disabled={buyDisabled} onClick={() => buy(true)}>MUA NGAY</button>
+            <button className="btn pdp-cart-btn" disabled={buyDisabled} onClick={() => buy(false)}><Icon name="cart" size={18} /> Thêm vào giỏ</button>
+            <button className="btn pdp-buy-btn" disabled={buyDisabled} onClick={() => buy(true)}><Icon name="bolt" size={16} /> Mua ngay</button>
           </div>
         </div>
       )}
@@ -321,44 +364,67 @@ function ProductQr({ sku }) {
   )
 }
 
-function BoughtTogether({ main, others }) {
-  const { addMany, toast, customer, cart, storeId } = useApp()
-  const [busy, setBusy] = useState(false)
-  const all = [main, ...others].slice(0, 3)
-  const [off, setOff] = useState([])
-  const chosen = all.filter((x) => !off.includes(x.id))
-  const price = (x) => customer?.member ? Math.min(x.memberPrice ?? x.price, x.price) : x.price
-  const total = chosen.reduce((sum, x) => sum + price(x), 0)
-  const insufficient = cart?.deliveryMode === 'PICKUP' && !!storeId && chosen.some((x) =>
-    x.stock?.storeId !== storeId || x.stock.quantity <= (cart.items.find((i) => i.productId === x.id)?.quantity || 0))
+function BoughtTogether({ main, others, source, busy, setBusy, onPickStore }) {
+  const { addMany, toast, cart, storeId } = useApp()
+  const [excluded, setExcluded] = useState([])
+  const items = [main, ...others]
+  const price = (item) => cart?.member ? Math.min(item.memberPrice ?? item.price, item.price) : item.price
+  const unavailable = (item) => {
+    const inCart = cart?.items.find((row) => row.productId === item.id)?.quantity || 0
+    if (inCart >= 20) return 'Đã đạt số lượng tối đa trong giỏ'
+    if (cart?.deliveryMode === 'PICKUP' && storeId && (item.stock?.quantity ?? 0) <= inCart) {
+      return inCart ? 'Cửa hàng chưa đủ hàng để thêm' : 'Hết hàng tại cửa hàng'
+    }
+    return ''
+  }
+  const chosen = items.filter((item) => !excluded.includes(item.id) && !unavailable(item))
+  const total = chosen.reduce((sum, item) => sum + price(item), 0)
 
   async function add() {
     setBusy(true)
     try {
-      await addMany(chosen.map((x) => x.id))
+      await addMany(chosen.map((item) => item.id))
       toast(`Đã thêm ${chosen.length} sản phẩm vào giỏ`)
     } catch (e) { toast(e.message) } finally { setBusy(false) }
   }
 
   return (
-    <section className="together">
-      <h3>Combo mua cùng sản phẩm</h3>
+    <section className="together" aria-labelledby="together-title">
+      <header>
+        <span className="together-icon"><Icon name="bag" size={21} /></span>
+        <div>
+          <h2 id="together-title">{source === 'ORDERS' ? 'Thường mua cùng nhau' : 'Gợi ý mua kèm'}</h2>
+          <p>{source === 'ORDERS' ? 'Các sản phẩm đã xuất hiện cùng nhau trong đơn hàng hoàn tất.' :
+            'Kết hợp sản phẩm cho các bước chăm sóc bổ trợ.'}</p>
+        </div>
+      </header>
       <div className="together-body">
-        {all.map((x, i) => (
-          <div key={x.id} className="together-item">
-            {i > 0 && <span className="plus">+</span>}
-            <label>
-              <input type="checkbox" checked={!off.includes(x.id)}
-                onChange={() => setOff((o) => (o.includes(x.id) ? o.filter((v) => v !== x.id) : [...o, x.id]))} />
-              <span className="thumb lg"><ProductArt p={x} /></span>
-              <span><Link to={'/products/' + x.id}>{x.brand} {x.name} {x.volumeLabel}</Link><b className="price">{money(price(x))}</b></span>
-            </label>
-          </div>
-        ))}
+        <div className="together-items">
+          {items.map((item, index) => {
+            const unavailableReason = unavailable(item)
+            const name = [item.brand, item.name, item.volumeLabel].filter(Boolean).join(' ')
+            return (
+              <div className="together-item" key={item.id}>
+                <input type="checkbox" aria-label={'Chọn ' + name} checked={!excluded.includes(item.id) && !unavailableReason}
+                  disabled={!!unavailableReason || busy} onChange={() => setExcluded((ids) => ids.includes(item.id)
+                    ? ids.filter((id) => id !== item.id) : [...ids, item.id])} />
+                <Link to={'/products/' + item.id} className="thumb" aria-hidden="true" tabIndex={-1}><ProductArt p={item} /></Link>
+                <div className="together-item-copy">
+                  <small>{index === 0 ? 'Sản phẩm đang xem' : item.productType}</small>
+                  <Link to={'/products/' + item.id}>{name}</Link>
+                  <b className="price">{money(price(item))}</b>
+                  {unavailableReason && <small className="err">{unavailableReason}</small>}
+                </div>
+              </div>
+            )
+          })}
+        </div>
         <div className="together-total">
-          {insufficient && <p className="err">Cửa hàng chưa đủ hàng cho các món đã chọn.</p>}
-          <p>Tổng {chosen.length} món: <b className="price">{money(total)}</b></p>
-          <button className="btn orange block" disabled={!chosen.length || !cart || busy || insufficient} onClick={add}><Icon name="cart" size={16} /> Thêm sản phẩm đã chọn vào giỏ</button>
+          <div aria-live="polite"><span>Tạm tính · {chosen.length} món</span><strong>{money(total)}</strong></div>
+          <button className="btn pdp-buy-btn" disabled={!chosen.length || !cart || busy} onClick={add}>
+            <Icon name="cart" size={18} /> Thêm các món đã chọn
+          </button>
+          {!storeId && <button type="button" className="textbtn" disabled={busy} onClick={onPickStore}>Kiểm tra hàng tại cửa hàng</button>}
         </div>
       </div>
     </section>

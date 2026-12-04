@@ -8,7 +8,7 @@ import { useApp } from '../context/AppContext'
 
 /** Trang trợ lý AI. Trên điện thoại là màn chat toàn màn hình (như app), có nút quay lại. */
 export default function Advice() {
-  const { store, setStorePicker } = useApp()
+  const { store, setStorePicker, customer, advisorProfileKey } = useApp()
   const [params] = useSearchParams()
   const nav = useNavigate()
   const productId = params.get('product') // mở từ trang sản phẩm
@@ -41,7 +41,7 @@ export default function Advice() {
               onClick={() => setStorePicker({})}><Icon name="pin" size={22} /></button>
           </header>
           {!ready && <p className="loading">Đang tải sản phẩm…</p>}
-          {ready && <AdvisorChat key={params.toString() + (product?.id || '')} context={product} category={params.get('category')} />}
+          {ready && <AdvisorChat key={JSON.stringify([customer?.id, advisorProfileKey, params.toString(), product?.id])} context={product} category={params.get('category')} />}
         </section>
         <aside>
           <div className="card">

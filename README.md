@@ -155,3 +155,22 @@ Giao diện hiển thị thông báo khi thiếu khóa hoặc khi API gặp lỗ
 - Có thể thử quét mã sản phẩm `8809563068753` hoặc mở mục **Mã QR sản phẩm**
   trong **Thông số** để lấy mã theo SKU. Camera cần HTTPS hoặc localhost.
 - Thẻ Hội Cam hiển thị mã vạch Code 128 theo ID tài khoản của bản mẫu.
+
+## Hồ sơ da và máy soi tại cửa hàng
+
+- Đăng nhập Hội Cam, vào **Tài khoản → Hồ sơ da** và chọn **Tạo mã liên kết**. Máy soi hoặc cổng trung gian tại quầy đọc mã QR của khách và gửi kết quả. Mã có hiệu lực 10 phút và chỉ sử dụng được một lần.
+- Cấu hình `GUARDIAN_SKIN_SCANNER_KEY` trên backend và hệ thống tại quầy. Tích hợp gửi `POST /api/skin-profile/scans` qua HTTPS với header `X-Guardian-Scanner-Key` và dữ liệu sau. Lấy mã loại da, mã mối quan tâm và ID cửa hàng từ `GET /api/meta`. Hai chỉ số dùng thang từ 0 đến 100.
+
+```json
+{
+  "pairingCode": "f3487daa-67ec-4c36-9d5d-67e0e2a6310b",
+  "storeId": 1,
+  "skinType": "DRY",
+  "concerns": ["TIGHT_DRY"],
+  "hydration": 36,
+  "oiliness": 28
+}
+```
+
+- Khách có thể thử **Thử kết quả soi da mẫu** khi bật `GUARDIAN_DEMO_MODE`. Mỗi kết quả mới cần được khách bật cá nhân hóa. Trang chủ dùng loại da và mối quan tâm để lọc sản phẩm. Khi cấu hình nhà cung cấp AI, chatbot dùng hai trường này trong ngữ cảnh tư vấn. Khách có thể tắt cá nhân hóa hoặc xóa hồ sơ từ tài khoản.
+- Trang sản phẩm hiển thị **Thường mua cùng nhau** từ ba đơn đã hoàn tất có cùng cặp SKU trở lên. Khi chưa đủ dữ liệu, **Gợi ý mua kèm** lấy từ các cặp đã chọn hoặc từ bước chăm sóc bổ trợ. [Shopify](https://shopify.dev/docs/storefronts/themes/product-merchandising/recommendations/complementary-products), [Baymard](https://baymard.com/research-articles/product-page-suggestions)

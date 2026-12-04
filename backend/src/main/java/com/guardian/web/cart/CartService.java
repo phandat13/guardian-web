@@ -86,7 +86,12 @@ public class CartService {
     /** "Thường mua cùng nhau": thêm nhiều sản phẩm trong một lần, lỗi thì không thêm món nào. */
     public CartDto addItems(String cartId, List<Long> productIds) {
         Cart cart = loadForUpdate(cartId);
-        for (Long id : productIds) addItem(cart, new AddItem(id, 1, null));
+        for (Long id : productIds) {
+            if (cart.getItems().stream().anyMatch(item -> item.getProduct().getId().equals(id) && item.getQuantity() >= 20)) {
+                throw ApiException.badRequest("CART_QUANTITY_LIMIT", "Mỗi sản phẩm chỉ được thêm tối đa 20 món vào giỏ.");
+            }
+            addItem(cart, new AddItem(id, 1, null));
+        }
         touch(cart);
         return toDto(cart);
     }

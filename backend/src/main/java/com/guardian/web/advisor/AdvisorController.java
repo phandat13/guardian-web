@@ -1,6 +1,10 @@
 package com.guardian.web.advisor;
 
 import com.guardian.web.advisor.AdvisorDtos.*;
+import com.guardian.web.auth.CurrentCustomer;
+import com.guardian.web.auth.Customer;
+import com.guardian.web.skin.SkinProfileService;
+import com.guardian.web.skin.SkinProfileService.Profile;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
@@ -14,14 +18,18 @@ public class AdvisorController {
 
     private final AdvisorChatService chatService;
 
+    private final SkinProfileService profiles;
+
     @GetMapping("/status")
     public AdvisorChatService.ProviderStatus status() {
         return chatService.status();
     }
 
     @PostMapping("/chat")
-    public AdvisorChatService.Reply chat(@Valid @RequestBody AdvisorChatService.Question question) {
-        return chatService.ask(question);
+    public AdvisorChatService.Reply chat(@Valid @RequestBody AdvisorChatService.Question question,
+                                         @CurrentCustomer(required = false) Customer customer) {
+        var profile = profiles.find(customer == null ? null : customer.getId()).filter(Profile::personalizationEnabled);
+        return chatService.ask(question, profile.orElse(null));
     }
 
     @PostMapping("/recommend")

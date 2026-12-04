@@ -441,7 +441,7 @@ public class AdvisorTools {
         if (!variants.isEmpty()) f.put("otherSizes", variants);
         var pairs = d.boughtTogether().stream().limit(3)
                 .map(v -> Map.of("id", v.id(), "name", nz(v.brand()) + " " + nz(v.name()), "price", TextUtils.money(v.price()))).toList();
-        if (!pairs.isEmpty()) f.put("oftenBoughtTogether", pairs);
+        if (!pairs.isEmpty()) f.put("ORDERS".equals(d.pairingSource()) ? "oftenBoughtTogether" : "suggestedComplements", pairs);
         if (knowledge != null) {
             var reviews = knowledge.reviewSnippets(d.product().id(), 3);
             if (!reviews.isEmpty()) f.put("recentReviews", reviews);

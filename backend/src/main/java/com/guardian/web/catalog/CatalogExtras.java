@@ -50,6 +50,19 @@ public class CatalogExtras {
         return jdbc.queryForList("select pair_id from product_pairs where product_id = ? order by pair_id", Long.class, productId);
     }
 
+    public List<Long> frequentlyPairedIds(Long productId) {
+        return jdbc.queryForList("""
+                SELECT paired.product_id
+                FROM order_items anchor
+                JOIN orders o ON o.id = anchor.order_id AND o.status = 'COMPLETED'
+                JOIN order_items paired ON paired.order_id = o.id AND paired.product_id <> anchor.product_id
+                WHERE anchor.product_id = ?
+                GROUP BY paired.product_id
+                HAVING COUNT(DISTINCT o.id) >= 3
+                ORDER BY COUNT(DISTINCT o.id) DESC, paired.product_id
+                """, Long.class, productId);
+    }
+
     /** Tách "A (ghi chú), B" thành từng thành phần, gắn vai trò theo bảng ingredient_notes. Không có dữ liệu -> role = null. */
     public List<IngredientInfo> ingredients(String keyIngredients) {
         if (keyIngredients == null || keyIngredients.isBlank()) return List.of();

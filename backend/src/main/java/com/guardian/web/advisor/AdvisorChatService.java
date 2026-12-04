@@ -6,7 +6,9 @@ import com.guardian.web.advisor.AdvisorDtos.RecommendResponse;
 import com.guardian.web.catalog.CatalogDtos.ProductCard;
 import com.guardian.web.catalog.CatalogDtos.ProductDetail;
 import com.guardian.web.catalog.ProductService;
+import com.guardian.web.catalog.QueryInterpreter;
 import com.guardian.web.common.TextUtils;
+import com.guardian.web.skin.SkinProfileService.Profile;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -77,10 +79,12 @@ public class AdvisorChatService {
     private final String providerName;
     private final Semaphore capacity = new Semaphore(4);
     private AdvisorToolChat toolChat;
+    private AdvisorService advisor;
 
     @Autowired
-    void configureToolChat(AdvisorToolChat toolChat) {
+    void configureRecommendations(AdvisorToolChat toolChat, AdvisorService advisor) {
         this.toolChat = toolChat;
+        this.advisor = advisor;
     }
 
     public AdvisorChatService(ProductService products, AdvisorCatalogSearch search, RestClient.Builder builder,
@@ -116,6 +120,10 @@ public class AdvisorChatService {
     }
 
     public Reply ask(Question question) {
+        return ask(question, null);
+    }
+
+    public Reply ask(Question question, Profile profile) {
         String text = TextUtils.fold(question.message()).replaceAll("[?!,.]+$", "");
 
         // 1. Có nhà cung cấp AI: agent tự hiểu câu hỏi, tự tra cứu bằng công cụ và trả lời như nhân viên tư vấn.
@@ -124,7 +132,7 @@ public class AdvisorChatService {
         if (provider != null && toolChat != null) {
             if (capacity.tryAcquire()) {
                 try {
-                    var outcome = toolChat.run(provider, model, gemini, question);
+                    var outcome = toolChat.run(provider, model, gemini, question, profile);
                     if (outcome.reply() != null) return outcome.reply();
                     toolStatus = outcome.status();
                 } finally {
@@ -148,8 +156,19 @@ public class AdvisorChatService {
         if (toolChat != null) {
             var storeReply = toolChat.storeLookup(question);
             if (storeReply != null) return withStatus(storeReply, fallbackStatus);
-            var contextual = toolChat.contextualFallback(question, fallbackStatus);
+            var contextual = toolChat.contextualFallback(question, fallbackStatus, profile);
             if (contextual != null) return contextual;
+        }
+
+        var criteria = QueryInterpreter.interpret(text, Map.of(), Map.of(), Map.of());
+        if (profile != null && SHOPPING_REQUEST.matcher(text).find()
+                && text.matches(".*\\b(ho so da|lan da cua toi|da cua toi|da minh|da toi)\\b.*")
+                && criteria.categories().isEmpty() && criteria.skins().isEmpty()
+                && criteria.concerns().isEmpty() && criteria.minPrice() == null && criteria.maxPrice() == null) {
+            var items = advisor.forSkinProfile(profile, question.storeId()).items();
+            return new Reply(items.isEmpty() ? "Chưa tìm thấy sản phẩm khớp với hồ sơ da trong phạm vi đã chọn."
+                    : "Đây là những sản phẩm có nhãn khớp với loại da và mối quan tâm trong hồ sơ của bạn.",
+                    "catalog", items.stream().limit(AdvisorCatalogSearch.LIMIT).map(item -> item.product()).toList(), fallbackStatus);
         }
 
         // Store-specific follow-ups must not degrade into a general catalog suggestion.
@@ -212,6 +231,15 @@ public class AdvisorChatService {
             evidence.put(current.product().id(), current);
         }
         // Avoid another remote request after a provider failure; retain the local answer.
+        if (profile != null && evidence.size() == 1 && text.matches(".*\\b(co hop da|phu hop voi da|co phu hop voi da)\\b.*")
+                && criteria.skins().isEmpty()) {
+            var product = evidence.values().iterator().next().product();
+            boolean matches = product.skinTypes().stream().anyMatch(skin -> skin.code().equals(profile.skinType()));
+            String fit = matches ? "Danh mục có nhãn trùng với loại da trong hồ sơ của bạn."
+                    : "Danh mục chưa xác nhận sản phẩm phù hợp với loại da trong hồ sơ của bạn.";
+            return new Reply(product.brand() + " " + product.name() + ". " + fit
+                    + " Bạn có thể xem thành phần và hướng dẫn trên bao bì trước khi dùng.", "catalog", List.of(product), fallbackStatus);
+        }
         if (toolStatus != null)
             return new Reply(localAnswer(question, evidence), "catalog", List.of(), toolStatus.equals("no_tool") ? null : toolStatus);
         var reply = complete(evidence.values().stream().map(this::facts).toList(), question.history(), question.message());

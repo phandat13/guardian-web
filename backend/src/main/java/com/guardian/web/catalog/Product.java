@@ -44,6 +44,9 @@ public class Product {
     @Column(name = "source_url")
     private String sourceUrl;
 
+    @Column(name = "detail_source_url")
+    private String detailSourceUrl;
+
     private String tint;
 
     @Column(columnDefinition = "TEXT")

@@ -25,6 +25,9 @@ public interface InventoryRepository extends JpaRepository<Inventory, Long> {
 
     @Query("select i from Inventory i where i.product.id in :productIds")
     List<Inventory> findByProducts(@Param("productIds") Collection<Long> productIds);
+    @Query("select i from Inventory i where i.store.id = :storeId and i.product.id in :productIds")
+    List<Inventory> findAtStore(@Param("storeId") Long storeId, @Param("productIds") Collection<Long> productIds);
+
     @Query("select i.product.id from Inventory i where i.store.id = :storeId and i.quantity > 0 and i.product.active = true")
     List<Long> findAvailableProductIds(@Param("storeId") Long storeId);
 }

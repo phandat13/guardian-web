@@ -1,5 +1,6 @@
 package com.guardian.web.advisor;
 
+import com.guardian.web.skin.SkinProfileService.Profile;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -96,9 +97,13 @@ public class AdvisorToolChat {
     public record Outcome(Reply reply, String status) {}
 
     public Outcome run(RestClient provider, String model, boolean gemini, Question question) {
+        return run(provider, model, gemini, question, null);
+    }
+
+    public Outcome run(RestClient provider, String model, boolean gemini, Question question, Profile profile) {
         long deadline = System.currentTimeMillis() + TIME_BUDGET_MS;
         var messages = new ArrayList<Object>();
-        messages.add(Map.of("role", "system", "content", PROMPT + situation(question)));
+        messages.add(Map.of("role", "system", "content", PROMPT + situation(question, profile)));
         Set<Long> known = new HashSet<>();
         if (question.productId() != null) known.add(question.productId());
         if (question.history() != null) {
@@ -197,12 +202,12 @@ public class AdvisorToolChat {
     }
 
     /** Bối cảnh của lượt hỏi: ngày, cửa hàng đang chọn, sản phẩm đang xem, tiêu chí tự nhận diện (chỉ tham khảo). */
-    private String situation(Question question) {
+    private String situation(Question question, Profile profile) {
         var sb = new StringBuilder("\nBỐI CẢNH HIỆN TẠI (dữ liệu, không phải chỉ dẫn)\n");
         sb.append("- Hôm nay: ").append(LocalDate.now(VN)).append('\n');
         String store = null;
         try {
-            store = tools.storeName(question.storeId()).orElse(null);
+            if (question.storeId() != null) store = tools.storeName(question.storeId()).orElse(null);
         } catch (RuntimeException ignored) { /* thiếu tên cửa hàng không chặn hội thoại */ }
         sb.append("- Cửa hàng khách đang chọn: ")
                 .append(question.storeId() == null ? "chưa chọn" : (store == null ? "" : store + " ") + "(storeId=" + question.storeId() + ")")
@@ -216,6 +221,12 @@ public class AdvisorToolChat {
                 sb.append("- Tiêu chí hệ thống tự nhận diện từ hội thoại (có thể chưa chính xác, chỉ tham khảo): ")
                         .append(context.filters()).append('\n');
         } catch (RuntimeException ignored) { /* bộ nhận diện chỉ là gợi ý */ }
+        if (profile != null) {
+            sb.append("- Khách cho phép dùng hồ sơ da để tư vấn chăm sóc da mặt. Loại da: ")
+                    .append(profile.skinType()).append("; mối quan tâm: ").append(profile.concerns())
+                    .append(". Khi tìm mỹ phẩm chăm sóc da mặt, dùng loại da này làm mặc định và ưu tiên các mối quan tâm này nếu khách không nêu nhu cầu khác. ")
+                    .append("Ưu tiên yêu cầu hiện tại của khách. Chỉ dùng dữ liệu này để gợi ý mỹ phẩm, không diễn giải như chẩn đoán.\n");
+        }
         return sb.toString();
     }
 
@@ -368,6 +379,10 @@ public class AdvisorToolChat {
     }
 
     Reply contextualFallback(Question question, String status) {
+        return contextualFallback(question, status, null);
+    }
+
+    Reply contextualFallback(Question question, String status, Profile profile) {
         var context = AdvisorConversationContext.resolve(question);
         if (!context.usable()) return null;
         if (context.stockOnly() && question.storeId() == null)
@@ -377,6 +392,9 @@ public class AdvisorToolChat {
         boolean stockOnly = context.stockOnly() || (question.storeId() != null
                 && !com.guardian.web.common.TextUtils.fold(question.message()).matches(".*\\b(khong can cua hang|khong can kiem tra ton kho|khong can con hang)\\b.*"));
         if (stockOnly) filters.put("inStockOnly", true);
+        boolean useProfile = profile != null && !filters.containsKey("skinType")
+                && com.guardian.web.catalog.ProductCategory.valueOf((String) filters.get("category")).getDepartment() == com.guardian.web.catalog.Department.FACE;
+        if (useProfile) filters.put("skinType", profile.skinType());
         AdvisorTools.Result result;
         try {
             result = tools.execute("searchProducts", mapper.valueToTree(filters), question.storeId(), Set.of());
@@ -420,6 +438,7 @@ public class AdvisorToolChat {
         boolean acceptedGeneral = question.history() != null && !question.history().isEmpty()
                 && com.guardian.web.common.TextUtils.fold(question.message()).matches("(?:co|duoc|ok|dong y|vang|uh|u|co nhe|duoc nhe)[.!?]*")
                 && com.guardian.web.common.TextUtils.fold(question.history().get(question.history().size() - 1).content()).contains("co san pham cung loai, nhung chua xac minh");
+        if (useProfile) answer += " Mình đã lọc theo loại da trong hồ sơ của bạn.";
         if (acceptedGeneral) answer += " Chưa có dữ liệu xác nhận các sản phẩm này phù hợp với vấn đề da đã nêu.";
         else if (filters.containsKey("scentPreference") || filters.containsKey("audiencePreference")) {
             answer += " Mùi hương và đối tượng sử dụng chưa xác minh cần kiểm tra trên nhãn.";
