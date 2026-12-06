@@ -5,9 +5,6 @@ import { useApp } from '../context/AppContext'
 import AdvisorChat from './AdvisorChat'
 import Icon from './Icon'
 
-/** Màn hình hẹp (điện thoại / khung xem app) thì trợ lý mở thành trang riêng. */
-export const isNarrow = () => window.matchMedia('(max-width: 820px)').matches
-
 /** Khung chat nổi góc phải dưới (máy tính); trên điện thoại chuyển sang trang /advice. */
 export default function AdvisorWidget() {
   const { meta, advisor, openAdvisor, closeAdvisor, customer, advisorProfileKey } = useApp()
@@ -15,16 +12,23 @@ export default function AdvisorWidget() {
   const nav = useNavigate()
   const fullPath = '/advice' + qs({ product: advisor.product?.id, intent: advisor.intent })
   useEffect(() => {
-    if (!advisor.open || !isNarrow()) return
-    closeAdvisor()
-    nav(fullPath)
+    if (!advisor.open) return
+    const mobile = window.matchMedia('(max-width: 820px)')
+    if (mobile.matches) {
+      closeAdvisor()
+      nav(fullPath)
+      return
+    }
+    const closeOnMobile = (e) => { if (e.matches) closeAdvisor() }
+    mobile.addEventListener('change', closeOnMobile)
+    return () => mobile.removeEventListener('change', closeOnMobile)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [advisor.open, fullPath])
   if (!meta || pathname === '/advice') return null
   return (
     <>
       {!advisor.open && (
-        <button className="ai-fab" onClick={() => openAdvisor()}>
+        <button className="ai-fab" aria-label="Trợ lý AI Guardian" onClick={() => openAdvisor()}>
           <Icon name="sparkle" /> <span>Trợ lý AI Guardian</span>
         </button>
       )}

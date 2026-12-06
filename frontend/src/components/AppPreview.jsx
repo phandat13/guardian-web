@@ -29,16 +29,27 @@ export function PhoneFrame({ onClose }) {
     // Khởi tạo lại website từ giỏ hàng và phiên đăng nhập mới nhất trong khung.
     try {
       const l = frame.current.contentWindow.location
-      window.location.assign(l.pathname + l.search + l.hash)
+      if (l.origin === window.location.origin) window.location.assign(l.pathname + l.search + l.hash)
     } catch { /* bỏ qua */ }
   }
 
   useEffect(() => {
+    const mobile = window.matchMedia('(max-width: 820px)')
+    if (mobile.matches) {
+      onClose()
+      return
+    }
     const prev = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     const esc = (e) => e.key === 'Escape' && close()
+    const onResize = (e) => { if (e.matches) close() }
     window.addEventListener('keydown', esc)
-    return () => { document.body.style.overflow = prev; window.removeEventListener('keydown', esc) }
+    mobile.addEventListener('change', onResize)
+    return () => {
+      document.body.style.overflow = prev
+      window.removeEventListener('keydown', esc)
+      mobile.removeEventListener('change', onResize)
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 

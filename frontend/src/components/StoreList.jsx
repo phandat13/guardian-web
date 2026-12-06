@@ -71,7 +71,7 @@ export default function StoreList({ product, onPicked }) {
           <option value="">Tất cả quận / huyện</option>
           {districts.map((d) => <option key={d}>{d}</option>)}
         </select>
-        <input aria-label="Tìm theo tên hoặc địa chỉ" placeholder="Tìm theo tên cửa hàng hoặc địa chỉ" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input aria-label="Tìm theo tên hoặc địa chỉ" placeholder="Tìm tên hoặc địa chỉ" value={q} onChange={(e) => setQ(e.target.value)} />
         <button type="button" className="btn ghost" onClick={useMyLocation}><Icon name="pin" size={16} /> Dùng vị trí của tôi</button>
       </div>
 

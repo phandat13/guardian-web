@@ -41,7 +41,7 @@ function UserMenu({ name, onLogout }) {
 }
 
 export default function Header() {
-  const { meta, cart, customer, requireLogin, store, setStorePicker, clearStore, logout, toast } = useApp()
+  const { meta, cart, customer, requireLogin, store, logout } = useApp()
   const location = useLocation()
   const [menu, setMenu] = useState(null) // 'all' | 'face'
   const [appView, setAppView] = useAppView()
@@ -58,55 +58,58 @@ export default function Header() {
   const name = customer && (customer.fullName || customer.phone || customer.email)
 
   return (
-    <header className="site-header" onMouseLeave={() => setMenu(null)}>
-      <div className="promo">
-        <div className="wrap promo-in">
-          <small className="proto">Bản mẫu đồ án · Dữ liệu minh họa</small>
-          <Link to="/voucher" className="promo-deal"><Icon name="ticket" size={15} /> Voucher đến 100.000₫</Link>
-          {!inPreview && (
-            <button className="modebutton" onClick={() => setAppView(true)}>Xem giao diện app</button>
-          )}
-        </div>
-      </div>
-
-      <div className="topbar">
-        <div className="wrap topbar-in">
-          <div className="logo-block"><Logo /></div>
-          <div className="toprow">
-            <SearchBox />
-            {customer ? <UserMenu name={name} onLogout={logout} /> : (
-              <button className="head-pill head-account" aria-label="Đăng nhập Hội Cam" onClick={() => requireLogin()}>
-                <Icon name="user" size={22} />
-                <span><small>Tài khoản</small>Hội Cam</span>
-              </button>
+    <>
+      <header className="site-header">
+        <div className="promo">
+          <div className="wrap promo-in">
+            <small className="proto">Bản mẫu đồ án · Dữ liệu minh họa</small>
+            <Link to="/voucher" className="promo-deal"><Icon name="ticket" size={15} /> Voucher đến 100.000₫</Link>
+            {!inPreview && (
+              <button className="modebutton" onClick={() => setAppView(true)}>Xem giao diện app</button>
             )}
-            <Link to="/cart" className="head-pill cart-pill" aria-label={`Giỏ hàng, ${cart?.itemCount || 0} sản phẩm`}>
-              <Icon name="bag" size={22} />
-              <span>Giỏ hàng</span>
-              <b className="cart-count">{cart?.itemCount || 0}</b>
-            </Link>
           </div>
         </div>
-        <nav className="wrap toplinks" aria-label="Liên kết nhanh">
-          <span className="store-link">
-            <button onClick={() => setStorePicker({})}><Icon name="pin" size={16} /> {store ? 'Cửa hàng: ' + store.name : 'Chọn cửa hàng'}</button>
-            {store && <button className="unpick" aria-label="Bỏ chọn cửa hàng" title="Bỏ chọn cửa hàng" onClick={() => clearStore().catch((e) => toast(e.message))}><Icon name="x" size={12} /></button>}
-          </span>
-          <Link to="/stores"><Icon name="store" size={16} /> Hệ thống cửa hàng</Link>
-          <Link to="/account/orders"><Icon name="box" size={16} /> Tra cứu đơn hàng</Link>
-          <Link to="/thong-bao"><Icon name="bell" size={16} /> Thông báo</Link>
-          <Link to="/cam-nang"><Icon name="book" size={16} /> Cẩm nang mua sắm</Link>
-        </nav>
-      </div>
 
-      <div className="mainnav">
+        <div className="topbar">
+          <div className="wrap topbar-in">
+            <div className="logo-block"><Logo /></div>
+            <div className="toprow">
+              <SearchBox />
+              {customer ? <UserMenu name={name} onLogout={logout} /> : (
+                <button className="head-pill head-account" aria-label="Đăng nhập Hội Cam" onClick={() => requireLogin()}>
+                  <Icon name="user" size={22} />
+                  <span><small>Tài khoản</small>Hội Cam</span>
+                </button>
+              )}
+              <Link to="/cart" className="head-pill cart-pill" aria-label={`Giỏ hàng, ${cart?.itemCount || 0} sản phẩm`}>
+                <Icon name="bag" size={22} />
+                <span>Giỏ hàng</span>
+                <b className="cart-count">{cart?.itemCount || 0}</b>
+              </Link>
+            </div>
+          </div>
+          <nav className="wrap toplinks" aria-label="Liên kết nhanh">
+            <Link to="/stores" className="store-link">
+              <Icon name="pin" size={16} /><span>{store ? `Cửa hàng: ${store.name}` : 'Cửa hàng'}</span>
+            </Link>
+            <Link to="/account/orders"><Icon name="box" size={16} /> Tra cứu đơn hàng</Link>
+            <Link to="/thong-bao"><Icon name="bell" size={16} /> Thông báo</Link>
+            <Link to="/cam-nang"><Icon name="book" size={16} /> Cẩm nang mua sắm</Link>
+          </nav>
+        </div>
+      </header>
+
+      <div className="mainnav" onMouseLeave={() => setMenu(null)}>
         <div className="wrap mainnav-in">
           <button className="allcat" aria-expanded={menu === 'all'} aria-controls="category-menu"
             onClick={() => setMenu((current) => current === 'all' ? null : 'all')}>
             <Icon name="menu" size={16} /> Danh Mục Sản Phẩm
           </button>
+          <Link to="/danh-muc" className="mobile-categories only-mobile" aria-label="Danh Mục Sản Phẩm">
+            <Icon name="menu" size={20} />
+          </Link>
           <nav className="navlinks" aria-label="Danh mục">
-            <Link to="/search">Tất cả sản phẩm</Link>
+            <Link to="/search" onMouseEnter={() => setMenu(null)}>Tất cả sản phẩm</Link>
             <Link to="/doc-quyen" onMouseEnter={() => setMenu(null)}>Độc Quyền Guardian</Link>
             {departments.map((d) => (
               <Link key={d.code} to={'/c/' + d.slug} className={location.pathname === '/c/' + d.slug ? 'on' : ''}
@@ -115,35 +118,35 @@ export default function Header() {
             <Link to="/thuong-hieu" onMouseEnter={() => setMenu(null)}>Tất Cả Thương Hiệu</Link>
           </nav>
         </div>
-      </div>
 
-      {menu === 'all' && (
-        <div className="wrap anchor">
-          <ul id="category-menu" className="catmenu">
-            <li><Link to="/#lua-chon" className="strong"><Icon name="sparkle" size={16} /> Lựa chọn cho bạn</Link></li>
-            <li><Link to="/doc-quyen">Độc Quyền Guardian</Link></li>
-            {departments.map((d) => (
-              <li key={d.code} className="has-sub">
-                <Link to={'/c/' + d.slug}>{d.name} <Icon name="right" size={14} /></Link>
-                <div className="submenu">
-                  {d.categories.map((c) => <Link key={c.code} to={`/c/${d.slug}?category=${c.code}`}>{c.name}</Link>)}
-                  {d.code === 'FACE' && (
-                    <>
-                      <b>Mua theo loại da</b>
-                      {meta.skinTypes.map((s) => <Link key={s.code} to={`/c/${d.slug}?skin=${s.code}`}>Da {s.name.toLowerCase()}</Link>)}
-                      <b>Mua theo vấn đề da</b>
-                      {meta.concerns.map((c) => <Link key={c.code} to={`/c/${d.slug}?concern=${c.code}`}>{c.name}</Link>)}
-                    </>
-                  )}
-                </div>
-              </li>
-            ))}
-            <li><Link to="/thuong-hieu">Tất Cả Thương Hiệu</Link></li>
-          </ul>
-        </div>
-      )}
-      {menu === 'face' && meta && <MegaMenu onClose={() => setMenu(null)} />}
+        {menu === 'all' && (
+          <div className="wrap anchor">
+            <ul id="category-menu" className="catmenu">
+              <li><Link to="/#lua-chon" className="strong"><Icon name="sparkle" size={16} /> Lựa chọn cho bạn</Link></li>
+              <li><Link to="/doc-quyen">Độc Quyền Guardian</Link></li>
+              {departments.map((d) => (
+                <li key={d.code} className="has-sub">
+                  <Link to={'/c/' + d.slug}>{d.name} <Icon name="right" size={14} /></Link>
+                  <div className="submenu">
+                    {d.categories.map((c) => <Link key={c.code} to={`/c/${d.slug}?category=${c.code}`}>{c.name}</Link>)}
+                    {d.code === 'FACE' && (
+                      <>
+                        <b>Mua theo loại da</b>
+                        {meta.skinTypes.map((s) => <Link key={s.code} to={`/c/${d.slug}?skin=${s.code}`}>Da {s.name.toLowerCase()}</Link>)}
+                        <b>Mua theo vấn đề da</b>
+                        {meta.concerns.map((c) => <Link key={c.code} to={`/c/${d.slug}?concern=${c.code}`}>{c.name}</Link>)}
+                      </>
+                    )}
+                  </div>
+                </li>
+              ))}
+              <li><Link to="/thuong-hieu">Tất Cả Thương Hiệu</Link></li>
+            </ul>
+          </div>
+        )}
+        {menu === 'face' && meta && <MegaMenu onClose={() => setMenu(null)} />}
+      </div>
       {appView && !inPreview && <PhoneFrame onClose={() => setAppView(false)} />}
-    </header>
+    </>
   )
 }

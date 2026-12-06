@@ -152,8 +152,8 @@ Giao diện hiển thị thông báo khi thiếu khóa hoặc khi API gặp lỗ
   `123456` để xác nhận. Bước thanh toán có nút thử giao dịch thất bại.
 - Tồn kho Click & Collect lấy từ cùng dữ liệu trên trang sản phẩm, giỏ và
   thanh toán. Cửa hàng giữ hàng khi đơn được đặt thành công.
-- Có thể thử quét mã sản phẩm `8809563068753` hoặc mở mục **Mã QR sản phẩm**
-  trong **Thông số** để lấy mã theo SKU. Camera cần HTTPS hoặc localhost.
+- Trên điện thoại hoặc trong chế độ **Xem giao diện app**, có thể thử quét mã sản phẩm `8809563068753`.
+  Mục **Mã QR sản phẩm** trong **Thông số** có mã theo SKU. Camera cần HTTPS hoặc localhost.
 - Thẻ Hội Cam hiển thị mã vạch Code 128 theo ID tài khoản của bản mẫu.
 
 ## Hồ sơ da và máy soi tại cửa hàng

@@ -25,7 +25,7 @@ export default function Checkout() {
 function BackToCart() {
   const { cart } = useApp()
   return (
-    <Link to="/cart" className="back-cart">
+    <Link to="/cart" className="back-cart" aria-label="Quay lại giỏ hàng">
       <Icon name="left" size={16} /> <span>Quay lại giỏ hàng</span>
       <em><Icon name="bag" size={14} /> {cart?.itemCount ?? 0}</em>
     </Link>

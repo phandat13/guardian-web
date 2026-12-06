@@ -70,7 +70,8 @@ export default function SearchBox() {
         onChange={(e) => { setQ(e.target.value); setOpen(true); setActive(-1) }}
         onFocus={() => setOpen(true)} onKeyDown={onKey} />
 
-      <button type="button" className="scan-trigger" aria-label="Quét QR hoặc mã vạch" onClick={() => { setOpen(false); setScanner(true) }}><Icon name="scan" size={22} /></button>
+      <button type="button" className="scan-trigger" aria-label="Quét QR hoặc mã vạch"
+        onClick={() => { setOpen(false); setScanner(true) }}><Icon name="scan" size={22} /></button>
 
       {open && (
         <div className="suggest" role="listbox">
