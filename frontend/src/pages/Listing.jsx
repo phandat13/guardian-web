@@ -41,6 +41,7 @@ export default function Listing({ preset }) {
   const stockStore = params.getAll('stockStore')
   const activeStores = new Set(stockStore)
   if (legacyStore) activeStores.add(legacyStore)
+  const displayStoreId = storeId ?? (stockStore.length === 1 ? stockStore[0] : null)
   const sort = params.get('sort') || (q ? 'relevance' : 'popular')
   // Từ trang bộ sưu tập bấm "Xem thêm" một ngành hàng: giữ phạm vi bộ sưu tập
   const collection = params.get('collection')
@@ -48,10 +49,10 @@ export default function Listing({ preset }) {
   const exclusiveOnly = params.get('exclusive') === 'true'
   const [featured, setFeatured] = useState(null)
 
-  const scope = qs({ q, department: slug, ...presetQuery })
+  const scope = qs({ q, department: slug, storeId: displayStoreId, ...presetQuery })
   const query = qs({
-    q, ...sel, skin: showSkin ? sel.skin : [], concern: showSkin ? sel.concern : [], concernMode, minPrice, maxPrice, minRating, sort, department: slug, storeId,
-    stockStore, inStockOnly: !!legacyStore, collection, gift: giftOnly || undefined, exclusive: exclusiveOnly || undefined, ...presetQuery,
+    q, ...sel, skin: showSkin ? sel.skin : [], concern: showSkin ? sel.concern : [], concernMode, minPrice, maxPrice, minRating, sort, department: slug,
+    storeId: displayStoreId, stockStore, inStockOnly: !!currentStore, collection, gift: giftOnly || undefined, exclusive: exclusiveOnly || undefined, ...presetQuery,
   })
   const data = response?.scope === scope ? response.data : null
   const pending = !error && response?.query !== query
@@ -72,7 +73,7 @@ export default function Listing({ preset }) {
   useEffect(() => {
     if (!plain) { setFeatured(null); return }
     let alive = true
-    api('/api/products' + qs({ department: slug, sort: 'popular', limit: 5, storeId })).then((r) => alive && setFeatured(r.items)).catch(() => {})
+    api('/api/products' + qs({ department: slug, sort: 'popular', limit: 5, storeId, inStockOnly: !!storeId })).then((r) => alive && setFeatured(r.items)).catch(() => {})
     return () => { alive = false }
   }, [plain, slug, storeId])
 

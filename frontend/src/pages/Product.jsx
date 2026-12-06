@@ -223,6 +223,8 @@ export default function Product() {
             </div>
           )}
 
+          <button className="ask-ai" onClick={() => openAdvisor(p, 'fit')}><Icon name="sparkle" /> Hỏi trợ lý AI: sản phẩm này có hợp da tôi không?</button>
+
           <div className="purchase" ref={buyRef}>
             <div className="buy">
               {qtyBox}
@@ -280,8 +282,6 @@ export default function Product() {
             </ul>
             <small>Chọn mã tại giỏ hàng hoặc bước thanh toán. Ưu đãi minh họa.</small>
           </details>
-
-          <button className="ask-ai" onClick={() => openAdvisor(p, 'fit')}><Icon name="sparkle" /> Hỏi trợ lý AI: sản phẩm này có hợp da tôi không?</button>
         </div>
       </div>
 

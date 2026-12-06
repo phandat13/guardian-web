@@ -88,7 +88,7 @@ public class SmartSearchService {
 
     public SmartResult suggest(String query, Long storeId, int limit) {
         return search(new Params(query, null, null, null, null, null, null,
-                storeId, false, null, false, "relevance", true, limit, null, null, null, null, false, false, null));
+                storeId, storeId != null, null, false, "relevance", true, limit, null, null, null, null, false, false, null));
     }
 
     public SmartResult search(Params in) {
@@ -177,6 +177,8 @@ public class SmartSearchService {
         List<Product> baseBrand = except(all, groups, "brand");
         List<Product> basePrice = except(all, groups, "price");
         List<Product> baseStock = except(all, groups, "stock");
+        List<Product> baseStoreFacet = stockFilter
+                ? baseStock.stream().filter(p -> qty.getOrDefault(p.getId(), 0) > 0).toList() : baseStock;
 
         List<FacetValue> skinFacet = skinNames.entrySet().stream()
                 .map(e -> new FacetValue(e.getKey(), e.getValue(),
@@ -224,7 +226,7 @@ public class SmartSearchService {
         List<StoreFacet> storeFacet = storeRepo.findAll(org.springframework.data.domain.Sort.by("id")).stream()
                 .map(st -> {
                     Map<Long, Integer> q = stock.getOrDefault(st.getId(), Map.of());
-                    long c = baseStock.stream().filter(p -> q.getOrDefault(p.getId(), 0) > 0).count();
+                    long c = baseStoreFacet.stream().filter(p -> q.getOrDefault(p.getId(), 0) > 0).count();
                     return new StoreFacet(st.getId(), st.getName(), st.getArea(), c, stockStores.contains(st.getId()));
                 })
                 .toList();
